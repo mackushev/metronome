@@ -428,7 +428,7 @@ export class MetronomeEngine {
 
       if (this.pos.subIndex === 0) {
         if (this.pos.beatIndex === 0) {
-          if (s.mode === 'metronome' && s.gapClick.enabled) {
+          if (s.mode !== 'polyrhythm' && s.gapClick.enabled) {
             const previousMeasureWasGap = this.gapMeasureMuted;
             if (!this.gapWasEnabled) {
               this.gapMeasureIndex = 0;

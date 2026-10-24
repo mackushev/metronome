@@ -1203,7 +1203,7 @@ body {
   content: '';
   position: absolute;
   top: 10px;
-  left: 75%;
+  left: 50%;
   width: 1px;
   height: 9px;
   background: var(--accent);
@@ -2373,3 +2373,37 @@ body {
     transition: none;
   }
 }
+
+/* Highlight timing and the exercise-first practice layout. */
+.audio-sync-labels {
+  display: flex;
+  justify-content: space-between;
+  color: var(--dim);
+  font-size: 11px;
+}
+
+.mode-exercises .layout {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+}
+
+.mode-exercises .circle-col { position: relative; gap: 0; }
+.mode-exercises .circle-readout { position: absolute; top: 42%; left: 0; right: 0; pointer-events: none; }
+.mode-exercises .audio-notice { position: absolute; top: 0; left: 0; right: 0; z-index: 5; }
+.mode-exercises #exercise-view { margin-top: 0; }
+
+.mode-exercises .right-col {
+  display: flex;
+  flex-direction: column;
+  position: static;
+  width: var(--content-w);
+  max-width: 100%;
+  margin-top: 18px;
+  padding: 0;
+  border: 0;
+}
+
+.mode-exercises .controls { width: 100%; }
+.mode-exercises #gap-panel { display: block; }

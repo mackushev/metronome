@@ -94,9 +94,9 @@ describe('audio offset calibration', () => {
 
   it('keeps useful offsets on the centisecond grid and clamps the range', () => {
     expect(snapAudioOffset(-0.31)).toBe(-0.31);
-    expect(snapAudioOffset(0.48)).toBe(0.2);
+    expect(snapAudioOffset(0.48)).toBe(0.48);
     expect(snapAudioOffset(-2)).toBe(-0.6);
-    expect(snapAudioOffset(2)).toBe(0.2);
+    expect(snapAudioOffset(2)).toBe(0.6);
   });
 
   it('converts visual time to the scheduled audio time', () => {

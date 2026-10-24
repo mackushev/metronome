@@ -530,9 +530,9 @@ export function bindControls(store: Store, callbacks: ControlsCallbacks): void {
   const formatAudioOffset = (value: number): string =>
     value === 0
       ? '0.00 s · in sync'
-      : `${value > 0 ? '+' : '−'}${Math.abs(value).toFixed(2)} s · ${value > 0 ? 'delay' : 'earlier'}`;
+      : `${value > 0 ? '+' : '−'}${Math.abs(value).toFixed(2)} s · ${value > 0 ? 'highlight later' : 'highlight earlier'}`;
   audioOffsetSlider.addEventListener('input', () => {
-    store.update({ audioOffsetSec: snapAudioOffset(Number(audioOffsetSlider.value)) });
+    store.update({ audioOffsetSec: snapAudioOffset(-Number(audioOffsetSlider.value)) });
   });
   audioOffsetReset.addEventListener('click', () => store.update({ audioOffsetSec: 0 }));
 
@@ -621,10 +621,10 @@ export function bindControls(store: Store, callbacks: ControlsCallbacks): void {
       btn.classList.toggle('selected', (btn.dataset.value as ClickVolume) === s.clickVolume);
     }
     volumeSlider.value = String(Math.round(s.volume * 100));
-    audioOffsetSlider.value = s.audioOffsetSec.toFixed(2);
-    syncSliderColor(s.audioOffsetSec);
-    audioOffsetValue.value = formatAudioOffset(s.audioOffsetSec);
-    audioOffsetValue.textContent = formatAudioOffset(s.audioOffsetSec);
+    audioOffsetSlider.value = (-s.audioOffsetSec).toFixed(2);
+    syncSliderColor(-s.audioOffsetSec);
+    audioOffsetValue.value = formatAudioOffset(-s.audioOffsetSec);
+    audioOffsetValue.textContent = formatAudioOffset(-s.audioOffsetSec);
   });
 
   // Initial render
@@ -634,8 +634,8 @@ export function bindControls(store: Store, callbacks: ControlsCallbacks): void {
     btn.classList.toggle('selected', (btn.dataset.value as ClickVolume) === s.clickVolume);
   }
   volumeSlider.value = String(Math.round(s.volume * 100));
-  audioOffsetSlider.value = s.audioOffsetSec.toFixed(2);
-  syncSliderColor(s.audioOffsetSec);
-  audioOffsetValue.value = formatAudioOffset(s.audioOffsetSec);
-  audioOffsetValue.textContent = formatAudioOffset(s.audioOffsetSec);
+  audioOffsetSlider.value = (-s.audioOffsetSec).toFixed(2);
+  syncSliderColor(-s.audioOffsetSec);
+  audioOffsetValue.value = formatAudioOffset(-s.audioOffsetSec);
+  audioOffsetValue.textContent = formatAudioOffset(-s.audioOffsetSec);
 }

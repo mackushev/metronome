@@ -104,10 +104,9 @@ export interface Settings {
 
 export const BPM_MIN = 20;
 export const BPM_MAX = 300;
-// Give the slider three times as much room for playing sound early as for
-// delaying it: zero sits at 75% of the visual slider width.
+// Symmetric calibration range; the UI presents the inverse as highlight timing.
 export const AUDIO_OFFSET_MIN = -0.6;
-export const AUDIO_OFFSET_MAX = 0.2;
+export const AUDIO_OFFSET_MAX = 0.6;
 export const AUDIO_OFFSET_STEP = 0.01;
 export const AUDIO_OFFSET_SNAP_SEC = 0.03;
 export const BEATS_MIN = 1;

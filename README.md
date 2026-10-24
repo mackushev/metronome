@@ -51,12 +51,12 @@ page. Each mode has its own URL for analytics and deep-linking:
   the FAB near the circle; works on top of any mode.
 - **Volume slider**, Space for start/stop, settings persisted in
   localStorage, responsive layout for phone, tablet, and desktop.
-- **Audio sync calibration**: the Settings menu provides a slider with a
-  `−0.60…+0.20 s` range for correcting Bluetooth/electronic-module latency;
-  the zero mark is placed at 75% of the track to leave more room for early sound.
-  Negative values start sound earlier than the visual beat, positive values
-  delay it. The centered `0 / reset` pill instantly removes the offset, and
-  values within 30 ms of zero snap back to zero.
+- **Highlight timing**: Settings offers a symmetric `−0.60…+0.60 s` slider.
+  Negative values make the highlight lead the sound; positive values make it lag.
+  Zero and the reset button sit in the middle. Values within 30 ms snap to zero.
+- **Exercise layout**: the exercise sheet sits directly below the circle.
+  Settings panels follow the exercise and sit above the keyboard and gesture
+  hints. Gap works in both metronome and exercise modes.
 - **Works offline**: a PWA service worker precaches the app after the
   first visit; it can be installed to the home screen.
 

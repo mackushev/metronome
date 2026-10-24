@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 describe('smoke: the app mounts', () => {
   beforeAll(async () => {
@@ -10,6 +10,8 @@ describe('smoke: the app mounts', () => {
     if (!('requestAnimationFrame' in globalThis) || typeof requestAnimationFrame !== 'function') {
       (globalThis as Record<string, unknown>).requestAnimationFrame = () => 0;
     }
+    // Relative-URL content requests need a fixture in jsdom.
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => [] })));
     // jsdom has no Web Audio — a minimal stub so previews triggered by clicks do not throw
     const audioParam = { value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {} };
     (globalThis as Record<string, unknown>).AudioContext = class {
@@ -51,8 +53,22 @@ describe('smoke: the app mounts', () => {
     const slider = document.getElementById('audio-offset-slider') as HTMLInputElement;
     const reset = document.getElementById('audio-offset-reset') as HTMLButtonElement;
     expect(slider.min).toBe('-0.6');
-    expect(slider.max).toBe('0.2');
+    expect(slider.max).toBe('0.6');
     expect(reset.textContent).toContain('reset');
+  });
+
+  it('calibrates highlight lead and lag and resets to zero', () => {
+    const slider = document.getElementById('audio-offset-slider') as HTMLInputElement;
+    const output = document.getElementById('audio-offset-value')!;
+    for (const [value, label] of [['-0.4', 'highlight earlier'], ['0.4', 'highlight later']]) {
+      slider.value = value;
+      slider.dispatchEvent(new Event('input', { bubbles: true }));
+      expect(output.textContent).toContain(label);
+      expect(Number(slider.value)).toBe(Number(value));
+    }
+    document.getElementById('audio-offset-reset')!.click();
+    expect(Number(slider.value)).toBe(0);
+    expect(output.textContent).toContain('in sync');
   });
 
   it('sound controls are built', () => {
