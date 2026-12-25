@@ -1,0 +1,19 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{uid}/sessions/{sessionId} {
+      function owner() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+      allow read: if owner();
+      allow create: if owner()
+        && request.resource.data.keys().hasOnly(['day', 'seconds'])
+        && request.resource.data.day is string
+        && request.resource.data.day.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+        && request.resource.data.seconds is int
+        && request.resource.data.seconds > 0;
+      // Retrying an acknowledged write after a reload must be harmless.
+      allow update: if owner() && request.resource.data == resource.data;
+    }
+  }
+}

@@ -25,6 +25,8 @@ import { bindControls, bindNumberDrag } from './ui/controls';
 import { ExerciseView } from './ui/exercise-view';
 import { StageView } from './ui/stage-view';
 import { applyTheme } from './themes';
+import { bindPractice } from './ui/practice';
+import { completedSession, localDay } from './practice/stats';
 
 // --- Determine the initial mode: URL wins, then localStorage, then default ---
 const savedSettings = loadSettings();
@@ -37,6 +39,7 @@ if (urlMode != null) {
 
 const store = new Store(savedSettings);
 const engine = new MetronomeEngine(() => store.get());
+const practice = bindPractice();
 
 // Make sure the address bar reflects the active mode from the very start.
 // `replaceMode` does *not* create a new back-stack entry.
@@ -226,8 +229,17 @@ syncMode();
 requestAnimationFrame(() => requestAnimationFrame(() => appEl.classList.remove('preload')));
 
 // --- Start/stop ---
+let run: { day: string; owner: string | null } | null = null;
+
 function togglePlay(): void {
   engine.toggle();
+  if (engine.running) {
+    run = { day: localDay(), owner: practice.owner };
+  } else if (run) {
+    const session = completedSession(run.day, engine.practiceStart, engine.currentTime());
+    if (session) practice.record(session, run.owner);
+    run = null;
+  }
   // Defer the trainer clock to the first real beat (after any count-in); on stop
   // clear it. Mid-play tempo/param changes still rebase immediately via resetTrainerBase.
   trainerBase = null;
@@ -242,6 +254,9 @@ function togglePlay(): void {
 }
 
 playBtn.addEventListener('click', togglePlay);
+window.addEventListener('pagehide', () => {
+  if (engine.running) togglePlay();
+});
 window.addEventListener('keydown', (event) => {
   const target = event.target instanceof Element ? event.target : null;
   const interactive = target?.closest(

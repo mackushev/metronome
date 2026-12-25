@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 describe('smoke: the app mounts', () => {
+  let audioTime = 0;
   beforeAll(async () => {
     const html = readFileSync(resolve(process.cwd(), 'index.html'), 'utf-8');
     document.body.innerHTML = html.match(/<body>([\s\S]*)<\/body>/)![1];
@@ -15,7 +16,7 @@ describe('smoke: the app mounts', () => {
     // jsdom has no Web Audio — a minimal stub so previews triggered by clicks do not throw
     const audioParam = { value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {} };
     (globalThis as Record<string, unknown>).AudioContext = class {
-      currentTime = 0;
+      get currentTime() { return audioTime; }
       destination = {};
       resume() {
         return Promise.resolve();
@@ -85,10 +86,29 @@ describe('smoke: the app mounts', () => {
     toggle.click();
     expect(popup.hidden).toBe(false);
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(popup.querySelector('#practice-auth')?.textContent).toBe('Sign in with Google');
+    expect(popup.querySelector('#practice-import')?.hasAttribute('hidden')).toBe(true);
 
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     expect(popup.hidden).toBe(true);
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('counts completed playback in the settings menu, excluding previews and pre-roll', async () => {
+    const play = document.getElementById('play')!;
+    const count = document.getElementById('practice-today-count')!;
+    expect(count.textContent).toBe('0 sessions');
+    play.click();
+    await Promise.resolve();
+    audioTime = 0.02;
+    play.click();
+    expect(count.textContent).toBe('0 sessions');
+    play.click();
+    await Promise.resolve();
+    audioTime = 65.1;
+    play.click();
+    expect(count.textContent).toBe('1 session');
+    expect(document.getElementById('practice-all')!.textContent).toBe('1m 5s');
   });
 
   it('Speed trainer header enables, expands, disables and collapses the mode', () => {

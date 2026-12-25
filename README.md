@@ -1,8 +1,8 @@
 # Metronome
 
-A browser-only metronome with no backend: a circular UI with beat dots
-(inspired by RhythmBot), precise sound via the Web Audio API, and a speed
-trainer that gradually raises the tempo.
+A browser metronome with a circular UI inspired by RhythmBot, precise sound
+via the Web Audio API, and a speed trainer that gradually raises the tempo.
+Optional Firebase practice sync works without a custom server.
 
 Live: https://mackushev.github.io/metronome/ (moving to https://beat.js.org)
 
@@ -59,6 +59,10 @@ page. Each mode has its own URL for analytics and deep-linking:
   hints. Gap works in both metronome and exercise modes.
 - **Works offline**: a PWA service worker precaches the app after the
   first visit; it can be installed to the home screen.
+- **Practice statistics** in ☰ Settings show time and session counts for
+  today and all time. Each Play → Stop run counts once after the first
+  working beat. The count-in and sound previews are excluded. The whole
+  run belongs to the local start date. Google sign-in is optional.
 
 ## Development
 
@@ -72,6 +76,36 @@ npm run build    # static build in dist/ — deployable to any static hosting
 Pushes to `main` are deployed to GitHub Pages automatically
 (`.github/workflows/deploy.yml`: tests → build → publish).
 
+### Optional Google sign-in and practice sync
+
+1. In the [Firebase console](https://console.firebase.google.com/), create a
+   project without billing, register a Web app and skip Hosting and Analytics.
+2. Under Authentication → Sign-in method enable Google, select a support
+   email and save. Under Authentication → Settings → Authorized domains
+   add `localhost` for development and `mackushev.github.io` for Pages.
+   Add `beat.js.org` when switching to that domain. Enter hostnames only.
+3. Create the default Cloud Firestore database, Standard edition, in
+   production mode. Choose a region near your users. In Firestore → Rules
+   publish [firestore.rules](firestore.rules) for this dedicated project.
+   The rules only allow an authenticated owner to read and append their own
+   session records, including identical retries.
+4. Copy `.env.example` to `.env.local`. Fill the four variables from Project
+   settings → General → Your apps → SDK setup and configuration → Config.
+   Use `apiKey`, `authDomain`, `projectId` and `appId` respectively.
+   Restart Vite. These values are public client configuration. Never include
+   service account credentials or OAuth client secrets.
+5. For Pages, set the same four variables under repository Settings →
+   Secrets and variables → Actions → Variables before building. Without
+   these values, the app still records local practice and disables sign-in.
+
+To check sync, sign in on two browsers with the same account. Finish a run
+in one and check both totals in the other. Repeat offline and reconnect.
+Only the local start date and elapsed seconds are stored per session under
+`users/{uid}/sessions/{randomId}`. Settings stay on the device. Guest records
+move into the account only when the user chooses Import. Sign-out switches
+back to guest totals. Firestore's offline cache can remain on the device
+after sign-out, so use account sync only in a trusted browser profile.
+
 ## Architecture
 
 ```
@@ -80,6 +114,7 @@ src/
 ├── state.ts             — Settings type, Store (subscriptions + localStorage persistence)
 ├── router.ts            — client-side routing: URL ↔ AppMode via History API + GoatCounter
 ├── trainer.ts           — pure speed-trainer logic (multi-stage tempo ramp)
+├── practice/            — practice totals, local queue and optional Firebase adapter
 ├── wake-lock.ts         — Screen Wake Lock helper for the stage view
 ├── audio/
 │   ├── engine.ts        — lookahead tick scheduler (precise AudioContext clock), polyrhythm loop

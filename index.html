@@ -58,6 +58,19 @@
           </button>
           <div class="control-group settings-popup" id="settings-popup" role="dialog" aria-label="Settings" hidden>
             <div class="group-label settings-heading">Settings</div>
+            <section class="practice" aria-label="Practice statistics">
+              <div class="practice-account">
+                <img id="practice-avatar" alt="" width="28" height="28" referrerpolicy="no-referrer" hidden />
+                <strong id="practice-user">Practice</strong>
+                <button id="practice-auth" type="button" disabled>Sign in with Google</button>
+              </div>
+              <div class="practice-totals">
+                <div>Today<strong id="practice-today"></strong><span id="practice-today-count"></span></div>
+                <div>All time<strong id="practice-all"></strong><span id="practice-all-count"></span></div>
+              </div>
+              <div id="practice-status" role="status"></div>
+              <button id="practice-import" type="button" hidden></button>
+            </section>
             <div class="balance-label settings-first-label">Beat sound</div>
             <div class="row seg" id="sound-seg"></div>
             <div class="balance-label">Clicks vs beats</div>

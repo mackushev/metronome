@@ -1481,6 +1481,56 @@ body {
   margin-top: 0;
 }
 
+.practice {
+  margin-bottom: 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--panel-border);
+  color: var(--dim);
+  font-size: 13px;
+}
+
+.practice-account, .practice-totals {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.practice-account img { border-radius: 50%; }
+.practice-account strong {
+  flex: 1;
+  color: var(--text);
+  font-size: 14px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.practice button {
+  border: 1px solid var(--control-border);
+  border-radius: var(--pill-radius);
+  padding: 8px 12px;
+  background: var(--bg);
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+}
+
+.practice button:disabled { color: var(--dim); cursor: default; }
+.practice button:enabled:hover { border-color: var(--accent); }
+#practice-import { margin-top: 8px; }
+.practice-totals { margin: 12px 0; }
+.practice-totals div { flex: 1; }
+.practice-totals div + div {
+  border-left: 1px solid var(--control-border);
+  padding-left: 12px;
+}
+.practice-totals strong {
+  display: block;
+  color: var(--text);
+  font-size: 21px;
+  font-variant-numeric: tabular-nums;
+}
+
 /* --- Polyrhythm mode: panel visibility --- */
 
 /* The polyrhythm a/b panel only shows in polyrhythm mode */

@@ -181,6 +181,9 @@ export class MetronomeEngine {
   /** Called when each beat is scheduled (used by the speed trainer) */
   onBeatScheduled: ((audioTime: number, beatIndex: number) => void) | null = null;
 
+  /** First scheduled working beat, in audio-clock seconds, for either scheduler. */
+  practiceStart: number | null = null;
+
   /** Called when audio cannot work: no Web Audio support or playback blocked */
   onAudioIssue: ((issue: 'unsupported' | 'blocked') => void) | null = null;
 
@@ -228,6 +231,7 @@ export class MetronomeEngine {
     if (this.running) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
+    this.practiceStart = null;
     this.pos = { beatIndex: 0, subIndex: 0 };
     this.scheduled = [];
     this.gapMeasureIndex = 0;
@@ -461,6 +465,7 @@ export class MetronomeEngine {
             this.gapRandomEndedCycle = false;
           }
         }
+        this.practiceStart ??= this.nextTime;
         this.onBeatScheduled?.(this.nextTime, this.pos.beatIndex);
       }
       // The trainer may have just changed the BPM — read the interval after the callback
@@ -590,6 +595,7 @@ export class MetronomeEngine {
         }
       }
 
+      this.practiceStart ??= time;
       this.polyScheduled.push({
         time,
         stream: ev.stream,
