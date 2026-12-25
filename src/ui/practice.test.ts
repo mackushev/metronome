@@ -1,10 +1,17 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import type { Account, PracticeCloud } from '../practice/log';
 import { localDay } from '../practice/stats';
 
-it('signs in, shows synced totals, offers guest import and restores guest view on sign-out', async () => {
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+  vi.doUnmock('../practice/firebase');
+  vi.resetModules();
+});
+
+async function setup() {
   const html = readFileSync('index.html', 'utf8');
   document.body.innerHTML = html.match(/<body>([\s\S]*)<\/body>/)![1];
   for (const key of ['API_KEY', 'PROJECT_ID', 'APP_ID', 'AUTH_DOMAIN']) {
@@ -29,7 +36,12 @@ it('signs in, shows synced totals, offers guest import and restores guest view o
   const transfer = document.querySelector<HTMLButtonElement>('#practice-import')!;
   const today = document.getElementById('practice-today')!;
   await vi.waitFor(() => expect(button.disabled).toBe(false));
-  log.record({ ...session, seconds: 30 }, null);
+  return { log, cloud, button, transfer, today, status: document.getElementById('practice-status')! };
+}
+
+it('signs in, shows synced totals, offers guest import and restores guest view on sign-out', async () => {
+  const { log, cloud, button, transfer, today } = await setup();
+  log.record({ day: localDay(), seconds: 30 }, null);
   expect(today.textContent).toBe('30s');
   button.click();
   await Promise.resolve();
@@ -44,5 +56,31 @@ it('signs in, shows synced totals, offers guest import and restores guest view o
   button.click();
   await Promise.resolve();
   expect(today.textContent).toBe('0s');
+  expect(button.textContent).toBe('Sign in with Google');
+});
+
+it('allows a manual retry without letting the old popup settle the new request', async () => {
+  const { cloud, button, status } = await setup();
+  vi.useFakeTimers();
+  const reject: Array<(reason: unknown) => void> = [];
+  const login = vi.spyOn(cloud, 'login')
+    .mockImplementation(() => new Promise((_, fail) => reject.push(fail)));
+  button.click();
+  expect(button.disabled).toBe(true);
+  vi.advanceTimersByTime(12000);
+  expect(button.textContent).toBe('Retry sign-in');
+  expect(login).toHaveBeenCalledTimes(1);
+  button.click();
+  reject[0]({ code: 'auth/cancelled-popup-request' });
+  await Promise.resolve();
+  expect(login).toHaveBeenCalledTimes(2);
+  expect(button.disabled).toBe(true);
+  expect(status.textContent).toContain('Waiting for Google');
+  reject[1]({ code: 'auth/internal-error', message: 'private details' });
+  await Promise.resolve();
+  expect(button.disabled).toBe(false);
+  expect(status.textContent).toContain('auth/internal-error');
+  expect(status.textContent).not.toContain('private details');
+  vi.advanceTimersByTime(12000);
   expect(button.textContent).toBe('Sign in with Google');
 });

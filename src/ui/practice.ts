@@ -12,6 +12,28 @@ function countLabel(count: number) {
   return `${count} session${count === 1 ? '' : 's'}`;
 }
 
+function authError(reason: unknown): string {
+  const code = (reason as { code?: unknown } | null)?.code;
+  switch (code) {
+    case 'auth/popup-closed-by-user':
+    case 'auth/cancelled-popup-request':
+      return '';
+    case 'auth/popup-blocked':
+      return 'Allow pop-ups to sign in with Google.';
+    case 'auth/network-request-failed':
+      return 'Could not reach Firebase. Check your connection and retry.';
+    case 'auth/web-storage-unsupported':
+      return 'Sign-in needs browser storage. Check site permissions.';
+    case 'auth/unauthorized-domain':
+      return 'This site is not authorized for Firebase sign-in.';
+    default:
+      // Avoid exposing OAuth URLs, email addresses or other error details.
+      return typeof code === 'string' && /^auth\/[a-z0-9-]+$/.test(code)
+        ? `Account unavailable (${code}). Please try again.`
+        : 'Account unavailable. Please try again.';
+  }
+}
+
 export function bindPractice() {
   const log = new PracticeLog();
   const auth = document.querySelector<HTMLButtonElement>('#practice-auth')!;
@@ -21,10 +43,15 @@ export function bindPractice() {
   const transfer = document.querySelector<HTMLButtonElement>('#practice-import')!;
   let cloud: PracticeCloud | undefined;
   let busy = false;
+  let canRetry = false;
+  let attempt = 0;
   let error = '';
 
   function message() {
     if (error) return error;
+    if (busy && !log.account) return canRetry
+      ? 'Still waiting for Google. If the window is blank, retry to reopen it.'
+      : 'Waiting for Google sign-in…';
     if (log.storageFailed) return 'Device storage unavailable. Unsynced sessions may be lost.';
     if (!cloud) return 'On this device only · Google sync unavailable';
     if (!log.account) return 'Sign in to sync practice statistics only.';
@@ -47,8 +74,8 @@ export function bindPractice() {
     if (user?.photo) {
       if (avatar.src !== user.photo) avatar.src = user.photo;
     } else avatar.removeAttribute('src');
-    auth.disabled = busy || !cloud;
-    auth.textContent = user ? 'Sign out' : 'Sign in with Google';
+    auth.disabled = !cloud || (busy && (!canRetry || !!user));
+    auth.textContent = user ? 'Sign out' : canRetry ? 'Retry sign-in' : 'Sign in with Google';
     transfer.hidden = !user || !log.guestCount;
     transfer.disabled = busy;
     transfer.textContent = `Import ${countLabel(log.guestCount)} from this device`;
@@ -56,20 +83,31 @@ export function bindPractice() {
   }
 
   auth.addEventListener('click', async () => {
-    if (!cloud || busy) return;
+    if (!cloud || (busy && (!canRetry || log.account))) return;
+    const current = ++attempt;
     busy = true;
+    canRetry = false;
     error = '';
     render();
+    // A slow but valid sign-in can still finish. Only an explicit retry
+    // starts a replacement popup, which cancels the previous Firebase request.
+    const timer = log.account ? undefined : window.setTimeout(() => {
+      if (current !== attempt || log.account) return;
+      canRetry = true;
+      render();
+    }, 12000);
     try {
       if (log.account) await cloud.logout();
       else await cloud.login();
     } catch (reason) {
-      const code = (reason as { code?: string })?.code;
-      if (code === 'auth/popup-blocked') error = 'Allow pop-ups to sign in with Google.';
-      else if (code !== 'auth/popup-closed-by-user') error = 'Account unavailable. Please try again.';
+      if (current === attempt) error = authError(reason);
     } finally {
-      busy = false;
-      render();
+      window.clearTimeout(timer);
+      if (current === attempt) {
+        busy = false;
+        canRetry = false;
+        render();
+      }
     }
   });
   transfer.addEventListener('click', () => log.importGuests());

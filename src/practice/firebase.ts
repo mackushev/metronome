@@ -10,6 +10,8 @@ import { validSession, type Session } from './stats';
 export function createCloud(config: FirebaseOptions): PracticeCloud {
   const app = initializeApp(config);
   const auth = getAuth(app);
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
   const db = initializeFirestore(app, {
     localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
   });
@@ -22,7 +24,7 @@ export function createCloud(config: FirebaseOptions): PracticeCloud {
         photo: user.photoURL,
       }));
     },
-    login: () => signInWithPopup(auth, new GoogleAuthProvider()),
+    login: () => signInWithPopup(auth, provider),
     logout: () => signOut(auth),
     watch(uid, next, error) {
       return onSnapshot(sessions(uid), { includeMetadataChanges: true }, (snapshot) => {
