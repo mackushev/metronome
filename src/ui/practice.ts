@@ -111,7 +111,7 @@ export function bindPractice() {
     }
   });
   transfer.addEventListener('click', () => log.importGuests());
-  log.changed = render;
+  log.subscribe(render);
   window.addEventListener('online', render);
   window.addEventListener('offline', render);
   document.getElementById('settings-toggle')!.addEventListener('click', render);

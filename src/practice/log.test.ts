@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PracticeLog, type Account, type PracticeCloud } from './log';
-import { completedSession, localDay, totals, type Session } from './stats';
+import { localDay, totals, type Session } from './stats';
 
 const day = '2026-04-04';
 const session = { day, seconds: 62 };
@@ -32,11 +32,8 @@ describe('practice log', () => {
     }));
   });
 
-  it('uses the local date and excludes incomplete starts', () => {
+  it('keeps local dates and totals for legacy records', () => {
     expect(localDay(new Date(2026, 3, 4, 0, 1))).toBe(day);
-    expect(completedSession(day, null, 2)).toBeNull();
-    expect(completedSession(day, 2.1, 2)).toBeNull();
-    expect(completedSession(day, 2, 64)).toEqual(session);
     expect(totals([session, { day: '2026-04-03', seconds: 10 }], day)).toEqual({
       today: { seconds: 62, count: 1 }, all: { seconds: 72, count: 2 },
     });

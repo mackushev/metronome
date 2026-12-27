@@ -2457,3 +2457,80 @@ body {
 
 .mode-exercises .controls { width: 100%; }
 .mode-exercises #gap-panel { display: block; }
+
+/* Session controls stay outside the metronome's transport and stage overlay. */
+.session-menu {
+  flex: none;
+  position: relative;
+  pointer-events: auto;
+}
+
+#session-toggle.running {
+  color: var(--trainer);
+  border-color: var(--trainer);
+  font-size: 13px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.session-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: -50px;
+  z-index: 1100;
+  width: min(300px, calc(100vw - 32px));
+  max-height: calc(100dvh - 86px);
+  overflow: auto;
+  box-shadow: var(--popup-shadow);
+}
+
+.session-heading, .session-choice, .session-extend {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.session-heading { justify-content: space-between; }
+.session-choice, .session-extend { margin-top: 8px; }
+.session-choice span { flex: 1; font-size: 15px; }
+.session-choice button { width: 58px; color: var(--accent); }
+.session-extend button { flex: 1; padding-inline: 4px; }
+.session-panel .btn:hover { border-color: var(--accent); color: var(--accent); }
+#session-close {
+  width: 36px;
+  height: 36px;
+  margin: -4px -6px -4px 0;
+  color: var(--dim);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+}
+#session-summary { color: var(--trainer); font-size: 14px; }
+#session-finish { width: 100%; margin-top: 12px; }
+
+@media (min-width: 1100px) {
+  /* Leave the right-hand controls unobstructed. */
+  .mode-pill { min-width: 0; width: 120px; padding-inline: 6px; }
+  .session-panel.automatic {
+    left: 142px;
+    right: auto;
+    top: 150px;
+  }
+}
+
+@media (max-width: 1099px) {
+  .session-panel.automatic {
+    position: fixed;
+    top: auto;
+    right: 50%;
+    transform: translateX(50%);
+    bottom: max(12px, env(safe-area-inset-bottom));
+    max-height: min(42dvh, 300px);
+  }
+}
+
+@media (max-width: 470px) {
+  .top-bar, .mode-switch { gap: 4px; }
+  .mode-pill { padding-inline: 1px; min-width: 0; font-size: clamp(11px, 3.25vw, 14px); }
+  .session-panel { right: -46px; }
+}

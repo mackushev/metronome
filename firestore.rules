@@ -5,13 +5,30 @@ service cloud.firestore {
       function owner() {
         return request.auth != null && request.auth.uid == uid;
       }
+      function validDay(data) {
+        return data.day is string && data.day.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}');
+      }
+      function legacy(data) {
+        return data.keys().hasOnly(['day', 'seconds']) && validDay(data)
+          && data.seconds is int && data.seconds > 0;
+      }
+      function start(data) {
+        return data.keys().hasOnly(['day', 'kind', 'startedAt', 'minutes']) && validDay(data)
+          && data.kind in ['Practice', 'Rehearsal', 'Lesson', 'Performance']
+          && data.startedAt is int && data.startedAt > 0
+          && data.minutes is int && data.minutes in [60, 120];
+      }
+      function change(data) {
+        return data.keys().hasAll(['sessionId'])
+          && data.sessionId is string && data.sessionId.matches('[a-f0-9]{32}')
+          && ((data.keys().hasOnly(['sessionId', 'addMinutes'])
+              && data.addMinutes is int && data.addMinutes in [30, 60, 120])
+            || (data.keys().hasOnly(['sessionId', 'finishedAt'])
+              && data.finishedAt is int && data.finishedAt > 0));
+      }
       allow read: if owner();
-      allow create: if owner()
-        && request.resource.data.keys().hasOnly(['day', 'seconds'])
-        && request.resource.data.day is string
-        && request.resource.data.day.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
-        && request.resource.data.seconds is int
-        && request.resource.data.seconds > 0;
+      allow create: if owner() && sessionId.matches('[a-f0-9]{32}')
+        && (legacy(request.resource.data) || start(request.resource.data) || change(request.resource.data));
       // Retrying an acknowledged write after a reload must be harmless.
       allow update: if owner() && request.resource.data == resource.data;
     }

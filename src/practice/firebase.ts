@@ -5,7 +5,7 @@ import {
   persistentMultipleTabManager, setDoc,
 } from 'firebase/firestore';
 import type { PracticeCloud } from './log';
-import { validSession, type Session } from './stats';
+import { parseRecord, type PracticeRecord } from './sessions';
 
 export function createCloud(config: FirebaseOptions): PracticeCloud {
   const app = initializeApp(config);
@@ -28,10 +28,10 @@ export function createCloud(config: FirebaseOptions): PracticeCloud {
     logout: () => signOut(auth),
     watch(uid, next, error) {
       return onSnapshot(sessions(uid), { includeMetadataChanges: true }, (snapshot) => {
-        const data = new Map<string, Session>();
+        const data = new Map<string, PracticeRecord>();
         for (const record of snapshot.docs) {
-          const session = record.data();
-          if (validSession(session)) data.set(record.id, session);
+          const session = parseRecord(record.data());
+          if (session) data.set(record.id, session);
         }
         next(data, snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites);
       }, error);

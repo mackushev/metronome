@@ -41,6 +41,32 @@
           <button class="mode-pill" id="mode-exercises" type="button">Exercises</button>
           <button class="mode-pill" id="mode-polyrhythm" type="button">Polyrhythm</button>
         </nav>
+        <div class="session-menu" id="session-menu">
+          <button type="button" class="settings-toggle" id="session-toggle" aria-label="Start session"
+                  aria-expanded="false" aria-haspopup="dialog" aria-controls="session-panel" title="Start session">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 6.5V12l3.5 2" />
+            </svg>
+            <span id="session-time" hidden></span>
+          </button>
+          <section class="control-group session-panel" id="session-panel" role="dialog" aria-labelledby="session-title" hidden>
+            <div class="session-heading">
+              <strong id="session-title">Start session</strong>
+              <button type="button" id="session-close" aria-label="Dismiss">✕</button>
+            </div>
+            <div id="session-options"></div>
+            <div id="session-actions" hidden>
+              <div id="session-summary"></div>
+              <div class="session-extend">
+                <button class="btn" type="button" data-add="30">+30 min</button>
+                <button class="btn" type="button" data-add="60">+1h</button>
+                <button class="btn" type="button" data-add="120">+2h</button>
+              </div>
+              <button class="btn" type="button" id="session-finish">Finish session</button>
+            </div>
+          </section>
+        </div>
         <div class="settings-menu" id="settings-menu">
           <button
             class="settings-toggle"

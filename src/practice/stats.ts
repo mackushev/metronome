@@ -8,11 +8,6 @@ export function localDay(date = new Date()): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
-export function completedSession(day: string, start: number | null, end: number | null): Session | null {
-  if (start === null || end === null || end <= start) return null;
-  return { day, seconds: Math.max(1, Math.round(end - start)) };
-}
-
 export function validSession(value: unknown): value is Session {
   const s = value as Session | null;
   return typeof s?.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s.day)

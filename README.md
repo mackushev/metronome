@@ -59,10 +59,18 @@ page. Each mode has its own URL for analytics and deep-linking:
   hints. Gap works in both metronome and exercise modes.
 - **Works offline**: a PWA service worker precaches the app after the
   first visit; it can be installed to the home screen.
-- **Practice statistics** in ☰ Settings show time and session counts for
-  today and all time. Each Play → Stop run counts once after the first
-  working beat. The count-in and sound previews are excluded. The whole
-  run belongs to the local start date. Google sign-in is optional.
+- **Sessions** work independently of playback. Tap the clock beside Settings,
+  then 1h or 2h beside Practice, Rehearsal, Lesson or Performance. The clock
+  shows remaining hours and minutes. Tap it to finish early or add 30, 60 or
+  120 minutes. Stopping the metronome does not end a session.
+- **First Play** outside a session offers the same choices for three minutes.
+  Accepting counts from that first Play. Dismiss or ignore the offer and
+  nothing is recorded. The offer stays dismissed until the app is reopened.
+- **Statistics** in ☰ Settings show completed session counts and time for
+  today and all time, attributed to the local start date. Finishing early
+  counts elapsed time. Otherwise the full planned duration counts, even
+  with the app closed. An open app offers an extension at the deadline.
+  Previously recorded playback statistics remain in the totals.
 
 ## Development
 
@@ -98,13 +106,25 @@ Pushes to `main` are deployed to GitHub Pages automatically
    Secrets and variables → Actions → Variables before building. Without
    these values, the app still records local practice and disables sign-in.
 
-To check sync, sign in on two browsers with the same account. Finish a run
-in one and check both totals in the other. Repeat offline and reconnect.
-Only the local start date and elapsed seconds are stored per session under
-`users/{uid}/sessions/{randomId}`. Settings stay on the device. Guest records
+**Upgrading an existing project:** publish the updated [firestore.rules](firestore.rules)
+before deploying the session timer. The previous rules accept only playback
+durations. Existing records need no migration.
+
+To check sync, sign in on two browsers with the same account. Start a session
+in one, extend it in the other, then finish it. Both should show one completed
+session. Repeat offline and reconnect. Each start (type, local day, timestamp
+and minutes), extension and early finish is a separate immutable record under
+`users/{uid}/sessions/{randomId}`. Devices derive the same deadline without
+writing timer ticks. Overlapping starts resolve to the earliest start.
+Settings stay on the device. Guest records
 move into the account only when the user chooses Import. Sign-out switches
 back to guest totals. Firestore's offline cache can remain on the device
 after sign-out, so use account sync only in a trusted browser profile.
+
+For the optional integration test, start the Firestore emulator on loopback
+with project ID `demo-metronome` and this repo's rules, then run
+`METRONOME_EMULATOR_PORT=8080 npm test -- src/practice/firestore.test.ts`
+using the emulator's port.
 
 ## Architecture
 

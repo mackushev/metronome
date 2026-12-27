@@ -1,4 +1,4 @@
-import { validSession, type Session } from './stats';
+import { parseRecord, timeline, type PracticeRecord } from './sessions';
 
 export interface Account {
   uid: string;
@@ -10,19 +10,19 @@ export interface PracticeCloud {
   observe: (next: (user: Account | null) => void) => void;
   login: () => Promise<unknown>;
   logout: () => Promise<void>;
-  watch: (uid: string, next: (data: Map<string, Session>, cached: boolean) => void,
+  watch: (uid: string, next: (data: Map<string, PracticeRecord>, cached: boolean) => void,
     error: () => void) => () => void;
-  save: (uid: string, id: string, data: Session) => Promise<void>;
+  save: (uid: string, id: string, data: PracticeRecord) => Promise<void>;
 }
 
 const PREFIX = 'metronome-practice-v1:';
-type Entry = Session & { owner: string | null };
+type Entry = PracticeRecord & { owner: string | null };
 
 // Guest sessions and unacknowledged writes survive a reload. One key per
 // session avoids overwriting another tab's work during a read-modify-write.
 export class PracticeLog {
   private local = new Map<string, Entry>();
-  private remote = new Map<string, Session>();
+  private remote = new Map<string, PracticeRecord>();
   private pending = new Set<string>();
   private unsubscribe?: () => void;
   private cloud?: PracticeCloud;
@@ -31,7 +31,16 @@ export class PracticeLog {
   readFailed = false;
   writeFailed = false;
   storageFailed = false;
-  changed = () => {};
+  private listeners = new Set<() => void>();
+
+  subscribe(listener: () => void) {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  refresh() {
+    for (const listener of this.listeners) listener();
+  }
 
   constructor() {
     this.reload();
@@ -47,14 +56,15 @@ export class PracticeLog {
       for (const key of Object.keys(localStorage)) {
         if (!key.startsWith(PREFIX)) continue;
         try {
-          const entry: Entry = JSON.parse(localStorage.getItem(key) ?? 'null');
-          if (validSession(entry) && (entry.owner === null || typeof entry.owner === 'string')) {
-            this.local.set(key.slice(PREFIX.length), entry);
+          const entry = JSON.parse(localStorage.getItem(key) ?? 'null');
+          const record = parseRecord(entry);
+          if (record && (entry.owner === null || typeof entry.owner === 'string')) {
+            this.local.set(key.slice(PREFIX.length), { ...record, owner: entry.owner });
           }
         } catch { /* Ignore a damaged entry without discarding other sessions. */ }
       }
     } catch { this.storageFailed = true; }
-    this.changed();
+    this.refresh();
   }
 
   connect(cloud: PracticeCloud) {
@@ -70,31 +80,35 @@ export class PracticeLog {
           if (this.account !== user) return;
           this.remote = data;
           this.cached = cached;
-          this.changed();
+          this.refresh();
         }, () => {
           if (this.account !== user) return;
           this.readFailed = true;
-          this.changed();
+          this.refresh();
         });
         this.flush();
       }
-      this.changed();
+      this.refresh();
     });
   }
 
   get owner() { return this.account?.uid ?? null; }
 
   get guestCount() {
-    return [...this.local.values()].filter((entry) => entry.owner === null).length;
+    return [...this.local.values()].filter((entry) => entry.owner === null && !('sessionId' in entry)).length;
   }
 
-  get sessions() {
+  historyAt(now: number) {
     const merged = new Map(this.remote);
     for (const [id, entry] of this.local) {
       if (entry.owner === this.owner) merged.set(id, entry);
     }
-    return merged;
+    return timeline(merged, now);
   }
+
+  get history() { return this.historyAt(Date.now()); }
+
+  get sessions() { return this.history.completed; }
 
   get syncing() {
     return [...this.local.values()].some((entry) => entry.owner === this.owner);
@@ -106,13 +120,15 @@ export class PracticeLog {
     catch { this.storageFailed = true; }
   }
 
-  record(session: Session, owner: string | null) {
+  record(session: PracticeRecord, owner: string | null = this.owner) {
     // randomUUID is unavailable on LAN HTTP development origins.
     const id = Array.from(crypto.getRandomValues(new Uint8Array(16)),
       (byte) => byte.toString(16).padStart(2, '0')).join('');
-    this.put(id, { ...session, owner });
+    const record = parseRecord(session);
+    if (!record) throw new Error('Invalid practice record');
+    this.put(id, { ...record, owner });
     this.flush();
-    this.changed();
+    this.refresh();
   }
 
   importGuests() {
@@ -122,7 +138,7 @@ export class PracticeLog {
       if (entry.owner === null) this.put(id, { ...entry, owner: this.account.uid });
     }
     this.flush();
-    this.changed();
+    this.refresh();
   }
 
   private flush() {
@@ -132,8 +148,7 @@ export class PracticeLog {
     for (const [id, entry] of this.local) {
       if (entry.owner !== uid || this.pending.has(id)) continue;
       this.pending.add(id);
-      // Explicit allowlist. Settings and local ownership never leave this device.
-      const session = { day: entry.day, seconds: entry.seconds };
+      const { owner: _owner, ...session } = entry;
       this.cloud.save(uid, id, session).then(() => {
         if (this.owner === uid) this.remote.set(id, session);
         this.local.delete(id);
@@ -143,7 +158,7 @@ export class PracticeLog {
         if (this.owner === uid) this.writeFailed = true;
       }).finally(() => {
         this.pending.delete(id);
-        this.changed();
+        this.refresh();
       });
     }
   }

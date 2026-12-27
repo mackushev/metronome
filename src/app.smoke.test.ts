@@ -94,12 +94,15 @@ describe('smoke: the app mounts', () => {
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
   });
 
-  it('counts completed playback in the settings menu, excluding previews and pre-roll', async () => {
+  it('offers a session on Play and never counts unconfirmed playback', async () => {
     const play = document.getElementById('play')!;
     const count = document.getElementById('practice-today-count')!;
     expect(count.textContent).toBe('0 sessions');
     play.click();
     await Promise.resolve();
+    const panel = document.getElementById('session-panel')!;
+    expect(panel.hidden).toBe(false);
+    document.getElementById('session-close')!.click();
     audioTime = 0.02;
     play.click();
     expect(count.textContent).toBe('0 sessions');
@@ -107,8 +110,9 @@ describe('smoke: the app mounts', () => {
     await Promise.resolve();
     audioTime = 65.1;
     play.click();
-    expect(count.textContent).toBe('1 session');
-    expect(document.getElementById('practice-all')!.textContent).toBe('1m 5s');
+    expect(panel.hidden).toBe(true);
+    expect(count.textContent).toBe('0 sessions');
+    expect(document.getElementById('practice-all')!.textContent).toBe('0s');
   });
 
   it('Speed trainer header enables, expands, disables and collapses the mode', () => {
