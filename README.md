@@ -2,22 +2,51 @@
 
 A browser metronome with a circular UI inspired by RhythmBot, precise sound
 via the Web Audio API, and a speed trainer that gradually raises the tempo.
-Optional Firebase practice sync works without a custom server.
+Optional Firebase sync for sessions and songs works without a custom server.
 
 Live: https://mackushev.github.io/metronome/ (moving to https://beat.js.org)
 
 ## Features
 
-### Three modes
+### Navigation
 
-The app has three top-level modes, switchable via pills at the top of the
-page. Each mode has its own URL for analytics and deep-linking:
+Use the top navigation to switch modes. Open Studio from Songs on a computer.
 
 | Mode | URL | Description |
 |------|-----|-------------|
 | **Metronome** | `/` (default) | Classic metronome with beats, subdivisions, accents, and a beat bar |
 | **Exercises** | `/exercises` | Sheet-music practice view with auto-advance and filtering by page/topic |
 | **Polyrhythm** | `/polyrhythm` | Two independent pulse streams (A : B) sharing one cycle on the circle |
+| **Songs** | `/songs` | Search your library, choose a video or play the song click |
+| **Studio** | `/studio` | Create, edit and delete song cards on a computer |
+
+### Song library
+
+Sign in with the same Google account in Settings on both devices. Open
+**Songs → Studio** on your computer. The first song form opens automatically.
+For subsequent songs select **+ New song**. Paste a YouTube link into the
+first field and choose **Save song**. Studio requests the title and channel
+from YouTube oEmbed using the video ID. The first link suggests the song
+title, artist when recognizable, and tempo or meter when explicitly listed.
+The defaults are 120 BPM and 4/4. The first beat is accented.
+
+Use **+ Add video** for more versions. Each gets an editable label and
+category (Original, Lesson, Drumless, Cover or Other). Choose **Main** to
+set the video shown first. For click-only songs, leave the link blank and
+enter a title. Valid tempos are 20–300 BPM and meters are 1–16 beats over
+2, 4, 8 or 16. Each click is one beat of the indicated unit.
+
+Firestore stores one document per song at
+`users/{uid}/songs/{songId}` with video IDs and labels. Media stays on
+YouTube. Selecting a video loads its embedded player over the network.
+Available speeds depend on that video. If embedding is blocked, use
+**Open on YouTube**.
+
+On phones, **Songs** is read-only. Search by title or artist. **Start click**
+uses the song tempo and meter with your sound, volume and timing offset.
+**Stage** starts the click and opens a full-screen beat display. Tap to
+stop or restart. Starting a video stops the click and vice versa.
+Your regular tempo, trainer, accents and subdivisions stay unchanged.
 
 ### Core
 
@@ -89,7 +118,7 @@ npm run build    # static build in dist/ — deployable to any static hosting
 Pushes to `main` are deployed to GitHub Pages automatically
 (`.github/workflows/deploy.yml`: tests → build → publish).
 
-### Optional Google sign-in and practice sync
+### Google sign-in and sync
 
 1. In the [Firebase console](https://console.firebase.google.com/), create a
    project without billing, register a Web app and skip Hosting and Analytics.
@@ -101,7 +130,7 @@ Pushes to `main` are deployed to GitHub Pages automatically
    production mode. Choose a region near your users. In Firestore → Rules
    publish [firestore.rules](firestore.rules) for this dedicated project.
    The rules allow the authenticated owner to read, add and delete their
-   own session records. Writes can be retried with identical data.
+   own session records and to manage their own song library.
 4. Copy `.env.example` to `.env.local`. Fill the four variables from Project
    settings → General → Your apps → SDK setup and configuration → Config.
    Use `apiKey`, `authDomain`, `projectId` and `appId` respectively.
@@ -112,8 +141,8 @@ Pushes to `main` are deployed to GitHub Pages automatically
    these values, the app still records local practice and disables sign-in.
 
 **Upgrading an existing project:** publish the updated [firestore.rules](firestore.rules)
-before deploying History. The previous rules reject manually added sessions
-and deletions. Existing records need no migration.
+before deploying Songs. Previous rules deny access to the song collection.
+Existing session records need no migration.
 
 To check sync, sign in on two browsers with the same account. Start a session
 in one, extend it in the other, then finish it. Both should show one completed
@@ -128,9 +157,9 @@ move into the account only when the user chooses Import. Sign-out switches
 back to guest totals. Firestore's offline cache can remain on the device
 after sign-out, so use account sync only in a trusted browser profile.
 
-For the optional integration test, start the Firestore emulator on loopback
+For the optional integration tests, start the Firestore emulator on loopback
 with project ID `demo-metronome` and this repo's rules, then run
-`METRONOME_EMULATOR_PORT=8080 npm test -- src/practice/firestore.test.ts`
+`METRONOME_EMULATOR_PORT=8080 npm test -- firestore.test.ts`
 using the emulator's port.
 
 ## Architecture
@@ -142,6 +171,7 @@ src/
 ├── router.ts            — client-side routing: URL ↔ AppMode via History API + GoatCounter
 ├── trainer.ts           — pure speed-trainer logic (multi-stage tempo ramp)
 ├── practice/            — practice totals, local queue and optional Firebase adapter
+├── songs/               — song and video validation, click settings and YouTube player
 ├── wake-lock.ts         — Screen Wake Lock helper for the stage view
 ├── audio/
 │   ├── engine.ts        — lookahead tick scheduler (precise AudioContext clock), polyrhythm loop

@@ -56,7 +56,7 @@ export function bindPractice() {
       : 'Waiting for Google sign-in…';
     if (log.storageFailed) return 'Device storage unavailable. Unsynced sessions may be lost.';
     if (!cloud) return 'On this device only · Google sync unavailable';
-    if (!log.account) return 'Sign in to sync practice statistics only.';
+    if (!log.account) return 'Sign in to sync practice statistics and songs.';
     if (log.readFailed || log.writeFailed) return 'Sync failed. Reload to retry.';
     if (!navigator.onLine) return 'Offline · Sync resumes when connected';
     if (log.syncing || log.cached) return 'Waiting for sync…';

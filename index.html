@@ -37,9 +37,10 @@
     <div id="app" class="mode-metronome preload">
       <header class="top-bar">
         <nav class="mode-switch" aria-label="View">
-          <button class="mode-pill selected" id="mode-metronome" type="button">Metronome</button>
-          <button class="mode-pill" id="mode-exercises" type="button">Exercises</button>
-          <button class="mode-pill" id="mode-polyrhythm" type="button">Polyrhythm</button>
+          <button class="mode-pill selected" id="mode-metronome" type="button" aria-label="Metronome"><span>Metronome</span><span class="short-mode">Metro</span></button>
+          <button class="mode-pill" id="mode-exercises" type="button" aria-label="Exercises"><span>Exercises</span><span class="short-mode">Exer.</span></button>
+          <button class="mode-pill" id="mode-polyrhythm" type="button" aria-label="Polyrhythm"><span>Polyrhythm</span><span class="short-mode">Poly</span></button>
+          <button class="mode-pill" id="mode-songs" type="button">Songs</button>
         </nav>
         <div class="session-menu" id="session-menu">
           <button type="button" class="settings-toggle" id="session-toggle" aria-label="Start session"
@@ -150,6 +151,84 @@
           </div>
         </div>
       </header>
+      <main id="library" hidden>
+        <div class="song-bar">
+          <h1 id="library-heading">Songs</h1>
+          <button id="open-studio">Studio</button>
+          <button id="open-songs" hidden>Back to Songs</button>
+        </div>
+        <div id="library-login">
+          <p>Sign in with Google to open your song library on all your devices.</p>
+          <button id="song-settings">Open settings</button>
+        </div>
+        <div class="song-bar" role="status">
+          <span id="library-status"></span>
+          <button id="song-retry" hidden>Retry</button>
+        </div>
+        <div id="library-body" hidden>
+          <section id="song-index" aria-label="Song library">
+            <button id="song-new" class="song-primary">+ New song</button>
+            <input id="song-search" type="search" aria-label="Search songs" placeholder="Search title or artist" />
+            <div id="song-list"></div>
+          </section>
+          <section id="song-detail" hidden>
+            <button id="song-back">← All songs</button>
+            <h2 id="song-name"></h2>
+            <div id="song-by"></div>
+            <div class="song-bar song-transport">
+              <strong id="song-tempo"></strong>
+              <button id="song-click" class="song-primary">Start click</button>
+              <button id="song-stage">Stage</button>
+            </div>
+            <div id="song-pulse" aria-hidden="true"></div>
+            <div id="song-media">
+              <label>YouTube<select id="song-version"></select></label>
+              <div id="song-screen"></div>
+              <div class="song-bar">
+                <label>Speed <select id="song-speed" disabled></select></label>
+                <a id="song-external" target="_blank" rel="noopener">Open on YouTube ↗</a>
+              </div>
+            </div>
+            <p id="song-notes"></p>
+          </section>
+          <form id="song-editor" hidden>
+            <h2 id="song-editor-heading">New song</h2>
+            <p id="song-intro" hidden>Paste a YouTube link to fill in the song, or enter a title for a click-only song.</p>
+            <div class="song-bar">
+              <strong>YouTube</strong>
+              <button type="button" id="song-add-video">+ Add video</button>
+            </div>
+            <div id="song-videos"></div>
+            <template id="video-template">
+              <div class="video-row">
+                <input class="video-url" type="text" inputmode="url" aria-label="YouTube URL" placeholder="Paste a YouTube link" />
+                <select aria-label="Category"></select>
+                <input class="video-label" maxlength="200" placeholder="Version name" aria-label="Version name" />
+                <label><input type="radio" name="primary" /> Main</label>
+                <button type="button" aria-label="Remove video">✕</button>
+                <small class="video-source" role="status"></small>
+              </div>
+            </template>
+            <div class="song-fields">
+              <label>Title<input id="song-title" placeholder="Song title" maxlength="200" required /></label>
+              <label>Artist<input id="song-artist" placeholder="Optional" maxlength="200" /></label>
+              <label>BPM<input id="song-bpm" type="number" min="20" max="300" required /></label>
+              <div class="song-meter">
+                <label>Meter<input id="song-beats" type="number" min="1" max="16" required /></label>
+                / <select id="song-unit" aria-label="Beat unit"><option>2</option><option>4</option><option>8</option><option>16</option></select>
+              </div>
+            </div>
+            <label>Notes<textarea id="song-memo" rows="3" maxlength="10000"></textarea></label>
+            <div class="song-bar">
+              <button type="submit" class="song-primary" id="song-save">Save song</button>
+              <button type="button" id="song-cancel">Cancel</button>
+              <button type="button" id="song-delete">Delete song</button>
+            </div>
+            <span id="editor-status" role="status"></span>
+          </form>
+          <p id="song-prompt"></p>
+        </div>
+      </main>
       <main class="layout">
         <section class="circle-col">
           <div class="circle-wrap">

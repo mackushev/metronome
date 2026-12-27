@@ -11,6 +11,7 @@ import {
   toggleSubMute,
   togglePolyMute,
   type AppMode,
+  type Settings,
 } from './state';
 import {
   currentStageStepBpm,
@@ -26,6 +27,8 @@ import { ExerciseView } from './ui/exercise-view';
 import { StageView } from './ui/stage-view';
 import { applyTheme } from './themes';
 import { bindPractice } from './ui/practice';
+import { songClick, tempo, type Song } from './songs/model';
+import { bindSongs, isLibrary } from './ui/songs';
 import { bindSessionMenu } from './ui/session-menu';
 
 // --- Determine the initial mode: URL wins, then localStorage, then default ---
@@ -38,7 +41,19 @@ if (urlMode != null) {
 }
 
 const store = new Store(savedSettings);
-const engine = new MetronomeEngine(() => store.get());
+// Keep song tempo and accents out of the user's saved metronome settings.
+let clickCache: { base: Settings; song: Song; settings: Settings } | undefined;
+function playbackSettings(): Settings {
+  const base = store.get();
+  if (!isLibrary(base.mode)) return base;
+  const song = library.song;
+  if (!song) return base;
+  if (clickCache?.song !== song || clickCache.base !== base) {
+    clickCache = { base, song, settings: songClick(base, song) };
+  }
+  return clickCache.settings;
+}
+const engine = new MetronomeEngine(playbackSettings);
 const practice = bindPractice();
 const sessionMenu = bindSessionMenu(practice);
 
@@ -97,14 +112,14 @@ function resetTrainerBase(): void {
   if (trainerArmPending) return;
   const time = engine.currentTime();
   trainerBase =
-    engine.running && store.get().trainer.enabled && time !== null
+    engine.running && playbackSettings().trainer.enabled && time !== null
       ? { startBpm: store.get().bpm, startTime: time }
       : null;
 }
 
 // The trainer tempo is applied from the nearest beat — no waiting for the measure end
 engine.onBeatScheduled = (audioTime, beatIndex) => {
-  const s = store.get();
+  const s = playbackSettings();
   // onBeatScheduled fires only for real beats (count-in ticks are skipped), so
   // the first call after a start is the true downbeat — start the trainer clock
   // here, not at play time, so the count-in bar does not advance the ring.
@@ -171,24 +186,49 @@ bindControls(store, {
   onVoicePreview: (sound) => engine.preview('normal', sound),
 });
 
-// --- Mode switch: the three pills reshape the page ---
+// --- Mode switch: the navigation pills reshape the page ---
 const exerciseView = new ExerciseView(store);
 // Tapping the stage backdrop toggles play/stop; exit is the ✕ button or Esc.
 // The stage overlay mirrors the current exercise via the exercise view.
-const stageView = new StageView(store, () => togglePlay(), exerciseView);
+const stageView = new StageView({ get: playbackSettings }, () => togglePlay(), exerciseView);
 const appEl = document.getElementById('app')!;
 
 // --- Stage view: a full-screen presentation overlay, orthogonal to the mode ---
-document.getElementById('stage-enter')!.addEventListener('click', () => {
+function showStage(): void {
   stageView.show();
   requestFrameLoop();
+}
+document.getElementById('stage-enter')!.addEventListener('click', showStage);
+const library = bindSongs(practice, {
+  navigate: setMode,
+  stop() {
+    stageView.hide();
+    if (engine.running) togglePlay();
+    clickCache = undefined;
+  },
+  click: togglePlay,
+  stage() {
+    showStage();
+    if (!engine.running) togglePlay();
+  },
+  videoStarted() {
+    if (engine.running) togglePlay();
+    sessionMenu.onPlay();
+  },
 });
+const modeSongs = document.getElementById('mode-songs')!;
 const modeMetronome = document.getElementById('mode-metronome') as HTMLButtonElement;
 const modeExercises = document.getElementById('mode-exercises') as HTMLButtonElement;
 const modePolyrhythm = document.getElementById('mode-polyrhythm') as HTMLButtonElement;
 
 function syncMode(): void {
   const mode = store.get().mode;
+  const inLibrary = isLibrary(mode);
+  appEl.classList.toggle('mode-library', inLibrary);
+  modeSongs.classList.toggle('selected', inLibrary);
+  const noticeParent = document.querySelector(inLibrary ? '#library' : '.circle-col')!;
+  noticeParent.append(audioNotice);
+  library.show(mode);
   appEl.classList.toggle('mode-metronome', mode === 'metronome');
   appEl.classList.toggle('mode-exercises', mode === 'exercises');
   appEl.classList.toggle('mode-polyrhythm', mode === 'polyrhythm');
@@ -210,11 +250,22 @@ function syncMode(): void {
  * history entry (that would break the back button).
  */
 function setMode(mode: AppMode, fromPopState = false): void {
-  if (store.get().mode !== mode) store.update({ mode });
+  const previous = store.get().mode;
+  if (previous === mode) return;
+  if (isLibrary(previous) && !library.canLeave()) {
+    if (fromPopState) pushMode(previous);
+    return;
+  }
+  if (isLibrary(previous) || isLibrary(mode)) {
+    if (engine.running) togglePlay();
+    stageView.hide();
+  }
+  store.update({ mode });
   if (!fromPopState) pushMode(mode);
   syncMode();
 }
 
+modeSongs.addEventListener('click', () => setMode('songs'));
 modeMetronome.addEventListener('click', () => setMode('metronome'));
 modeExercises.addEventListener('click', () => setMode('exercises'));
 modePolyrhythm.addEventListener('click', () => setMode('polyrhythm'));
@@ -231,7 +282,10 @@ requestAnimationFrame(() => requestAnimationFrame(() => appEl.classList.remove('
 
 // --- Start/stop ---
 function togglePlay(): void {
+  const inLibrary = isLibrary(store.get().mode);
+  if (inLibrary && !library.song && !engine.running) return;
   engine.toggle();
+  if (inLibrary) library.playing(engine.running);
   if (engine.running) sessionMenu.onPlay();
   // Defer the trainer clock to the first real beat (after any count-in); on stop
   // clear it. Mid-play tempo/param changes still rebase immediately via resetTrainerBase.
@@ -352,6 +406,19 @@ function frame(): void {
     return;
   }
   const pos = engine.position();
+  // A sticky "audio blocked" notice disappears as soon as audio actually plays
+  if (noticeSticky && !audioNotice.hidden && engine.audioRunning()) {
+    audioNotice.hidden = true;
+  }
+
+  if (isLibrary(store.get().mode)) {
+    const song = library.song;
+    library.tick(pos?.beatIndex ?? null);
+    stageView.tick(pos, { statusText: song ? `${tempo(song)} · ${song.title}` : null });
+    if (engine.running) requestFrameLoop();
+    return;
+  }
+
   // During the count-in the beats must not run: freeze the circle and beat bar
   // so only the countdown cue moves.
   const counting = pos?.countIn != null;
@@ -361,11 +428,6 @@ function frame(): void {
   circle.tick(counting || gap ? null : pos);
   updateCenterCountdown(pos?.countIn);
   beatBar.setActive(pos && !counting && !gap ? pos.beatIndex : null);
-
-  // A sticky "audio blocked" notice disappears as soon as audio actually plays
-  if (noticeSticky && !audioNotice.hidden && engine.audioRunning()) {
-    audioNotice.hidden = true;
-  }
 
   // Short trainer status for the stage overlay, built alongside the full one.
   let stageTrainerText: string | null = null;
@@ -395,7 +457,7 @@ function frame(): void {
   } else {
     circle.setTrainerProgress(null);
   }
-  stageView.tick(pos, { trainerText: stageTrainerText });
+  stageView.tick(pos, { statusText: stageTrainerText });
   if (engine.running) requestFrameLoop();
 }
 requestFrameLoop();

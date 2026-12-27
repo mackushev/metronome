@@ -6,8 +6,8 @@ export type SoundName = 'click' | 'beep' | 'cowbell' | 'kick' | 'snare' | 'hihat
 /** Loudness of subdivision clicks relative to beats */
 export type ClickVolume = 'soft' | 'medium' | 'equal';
 
-/** The three top-level page modes (the tabs at the top). */
-export type AppMode = 'metronome' | 'exercises' | 'polyrhythm';
+/** Top-level pages. */
+export type AppMode = 'metronome' | 'exercises' | 'polyrhythm' | 'songs' | 'studio';
 
 /**
  * One polyrhythm voice (a limb). It fires `pulses` evenly-spaced hits across the
@@ -339,6 +339,7 @@ export function loadSettings(): Settings {
     const exercise = parseExercise(parsed.exercise, fallback.exercise);
     // Derive the mode: prefer an explicit field, else fall back to the legacy
     // exercise.enabled flag from before polyrhythm existed.
+    // Library pages have dedicated URLs. The bare root opens a metronome mode.
     const validModes: AppMode[] = ['metronome', 'exercises', 'polyrhythm'];
     const legacyExerciseOn = Boolean(
       (parsed.exercise as { enabled?: unknown } | undefined)?.enabled,

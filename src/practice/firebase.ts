@@ -1,9 +1,10 @@
 import { initializeApp, type FirebaseOptions } from 'firebase/app';
 import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import {
-  collection, doc, initializeFirestore, onSnapshot, persistentLocalCache,
-  persistentMultipleTabManager, setDoc, writeBatch,
+  collection, deleteDoc, doc, getCountFromServer, initializeFirestore, limit, query, onSnapshot, persistentLocalCache,
+  persistentMultipleTabManager, setDoc, writeBatch, type Firestore,
 } from 'firebase/firestore';
+import { parseSong, type Song, type SongCloud } from '../songs/model';
 import type { PracticeCloud } from './log';
 import { parseRecord, type PracticeRecord } from './sessions';
 
@@ -16,7 +17,30 @@ export function createCloud(config: FirebaseOptions): PracticeCloud {
     localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
   });
   const sessions = (uid: string) => collection(db, 'users', uid, 'sessions');
+  const library = songCloud(db);
+  if (import.meta.env.DEV) {
+    // Only check the signed-in user's collections. Never log tokens, document
+    // contents or identifying account details in the diagnostic output.
+    library.checkAccess = async uid => {
+      const user = auth.currentUser;
+      if (!user || user.uid !== uid) return 'Account changed. Sign in again.';
+      await user.getIdToken(true);
+      if (auth.currentUser?.uid !== uid) return 'Account changed. Sign in again.';
+      const check = async (name: 'sessions' | 'songs') => {
+        try {
+          await getCountFromServer(query(collection(db, 'users', uid, name), limit(1)));
+          return 'OK';
+        } catch (reason) {
+          const code = (reason as { code?: string })?.code;
+          return code && /^[a-z-]+$/.test(code) ? code : 'error';
+        }
+      };
+      const [practice, songs] = await Promise.all([check('sessions'), check('songs')]);
+      return `Auth OK · Sessions ${practice} · Songs ${songs}`;
+    };
+  }
   return {
+    songs: library,
     observe(next) {
       onAuthStateChanged(auth, (user) => next(user && {
         uid: user.uid,
@@ -42,5 +66,23 @@ export function createCloud(config: FirebaseOptions): PracticeCloud {
       for (const id of ids) batch.delete(doc(sessions(uid), id));
       return batch.commit();
     },
+  };
+}
+
+export function songCloud(db: Firestore): SongCloud {
+  const songs = (uid: string) => collection(db, 'users', uid, 'songs');
+  return {
+    watch(uid, next, error) {
+      return onSnapshot(songs(uid), { includeMetadataChanges: true }, snapshot => {
+        const data = new Map<string, Song>();
+        for (const record of snapshot.docs) {
+          const song = parseSong(record.data());
+          if (song) data.set(record.id, song);
+        }
+        next(data, snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites);
+      }, error);
+    },
+    save: (uid, id, song) => setDoc(doc(songs(uid), id), { ...song }),
+    remove: (uid, id) => deleteDoc(doc(songs(uid), id)),
   };
 }

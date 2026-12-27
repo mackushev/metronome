@@ -1,3 +1,4 @@
+import type { SongCloud } from '../songs/model';
 import { parseRecord, timeline, type PracticeRecord } from './sessions';
 
 export interface Account {
@@ -7,6 +8,7 @@ export interface Account {
 }
 
 export interface PracticeCloud {
+  songs?: SongCloud;
   observe: (next: (user: Account | null) => void) => void;
   login: () => Promise<unknown>;
   logout: () => Promise<void>;
@@ -99,6 +101,8 @@ export class PracticeLog {
       this.refresh();
     });
   }
+
+  get songs() { return this.cloud?.songs; }
 
   get owner() { return this.account?.uid ?? null; }
 

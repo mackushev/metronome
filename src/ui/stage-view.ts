@@ -13,8 +13,8 @@ export interface StagePosition {
 
 /** Per-frame context the main loop feeds the stage overlay. */
 export interface StageContext {
-  /** Short speed-trainer status (e.g. "+5 BPM · 12s"), or null when inactive. */
-  trainerText: string | null;
+  /** Song title and tempo, speed-trainer status, or null when inactive. */
+  statusText: string | null;
 }
 
 /**
@@ -33,7 +33,7 @@ export class StageView {
   private dots: HTMLDivElement[] = [];
 
   // Bottom info strip: speed-trainer status and the exercise panel.
-  private readonly trainerLine: HTMLDivElement;
+  private readonly statusLine: HTMLDivElement;
   private readonly exPanel: HTMLDivElement;
   private readonly exViewport: HTMLDivElement;
   private readonly exImg: HTMLImageElement;
@@ -45,14 +45,15 @@ export class StageView {
   private dotsKey = '';
   /** Key of the currently displayed beat, to detect changes (drives flash). */
   private shownKey = '';
+  private lastFraction = 0;
   /** Exercise item currently drawn in the panel (re-crop only when it changes). */
   private exItemId: string | null = null;
 
-  private readonly store: Store;
+  private readonly store: Pick<Store, 'get'>;
   private readonly onToggle: () => void;
   private readonly exercise: StageExerciseSource | null;
 
-  constructor(store: Store, onToggle: () => void, exercise: StageExerciseSource | null = null) {
+  constructor(store: Pick<Store, 'get'>, onToggle: () => void, exercise: StageExerciseSource | null = null) {
     this.store = store;
     this.onToggle = onToggle;
     this.exercise = exercise;
@@ -85,9 +86,9 @@ export class StageView {
 
     // Visibility is driven via style.display (not the `hidden` attribute), since
     // these elements set `display` in CSS which would override `hidden`.
-    this.trainerLine = document.createElement('div');
-    this.trainerLine.className = 'stage-trainer';
-    this.trainerLine.style.display = 'none';
+    this.statusLine = document.createElement('div');
+    this.statusLine.className = 'stage-trainer';
+    this.statusLine.style.display = 'none';
 
     this.exPanel = document.createElement('div');
     this.exPanel.className = 'stage-ex';
@@ -106,7 +107,7 @@ export class StageView {
     exMeta.append(this.exCaption, this.exCountdown);
     this.exPanel.append(this.exViewport, exMeta);
 
-    info.append(this.trainerLine, this.exPanel);
+    info.append(this.statusLine, this.exPanel);
 
     const exit = document.createElement('button');
     exit.type = 'button';
@@ -160,7 +161,7 @@ export class StageView {
   }
 
   /** Called every animation frame from the main loop while (and only if) open. */
-  tick(pos: StagePosition | null, ctx: StageContext = { trainerText: null }): void {
+  tick(pos: StagePosition | null, ctx: StageContext = { statusText: null }): void {
     if (!this.open) return;
     this.buildDots();
     this.updateInfo(ctx);
@@ -191,7 +192,10 @@ export class StageView {
 
     const counting = pos.countIn != null;
     const key = counting ? `c${pos.countIn}` : `b${pos.beatIndex}`;
-    if (key === this.shownKey) return;
+    // A one-beat bar wraps without a change in beat index.
+    const wrap = this.store.get().beats === 1 && pos.subIndex === 0 && pos.fraction < this.lastFraction;
+    this.lastFraction = pos.fraction;
+    if (key === this.shownKey && !wrap) return;
     this.shownKey = key;
 
     const beatStates = this.store.get().beatStates;
@@ -211,10 +215,12 @@ export class StageView {
 
   /** Refresh the bottom strip: speed-trainer status and the exercise panel. */
   private updateInfo(ctx: StageContext): void {
-    // Speed trainer: time left until the next tempo step.
-    const showTrainer = ctx.trainerText != null;
-    this.trainerLine.style.display = showTrainer ? '' : 'none';
-    if (showTrainer) this.trainerLine.textContent = ctx.trainerText;
+    // Song or speed trainer.
+    const showStatus = ctx.statusText != null;
+    this.statusLine.style.display = showStatus ? '' : 'none';
+    if (showStatus && this.statusLine.textContent !== ctx.statusText) {
+      this.statusLine.textContent = ctx.statusText;
+    }
 
     // Exercise: the current item plus its auto-advance countdown.
     const info =
@@ -252,6 +258,7 @@ export class StageView {
     const key = `${s.beats}:${s.beatStates.join(',')}`;
     if (key === this.dotsKey) return;
     this.dotsKey = key;
+    this.dotsEl.classList.toggle('compact', s.beats > 8);
     this.dotsEl.replaceChildren();
     this.dots = Array.from({ length: s.beats }, (_, i) => {
       const dot = document.createElement('div');

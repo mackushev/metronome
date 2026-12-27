@@ -1,6 +1,25 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    match /users/{uid}/songs/{songId} {
+      function owner() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+      function validSong(s) {
+        return s.keys().hasOnly(['title', 'artist', 'notes', 'bpm', 'beats', 'unit', 'videos', 'primary'])
+          && s.title is string && s.title.size() > 0 && s.title.size() <= 200
+          && s.artist is string && s.artist.size() <= 200
+          && s.notes is string && s.notes.size() <= 10000
+          && s.bpm is int && s.bpm >= 20 && s.bpm <= 300
+          && s.beats is int && s.beats >= 1 && s.beats <= 16
+          && s.unit is int && s.unit in [2, 4, 8, 16]
+          && s.videos is list && s.primary is int && s.primary >= 0
+          && (s.primary < s.videos.size() || (s.videos.size() == 0 && s.primary == 0));
+      }
+      allow read, delete: if owner();
+      allow create, update: if owner() && songId.matches('[a-f0-9]{32}')
+        && validSong(request.resource.data);
+    }
     match /users/{uid}/sessions/{sessionId} {
       function owner() {
         return request.auth != null && request.auth.uid == uid;
