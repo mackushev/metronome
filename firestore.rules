@@ -12,6 +12,12 @@ service cloud.firestore {
         return data.keys().hasOnly(['day', 'seconds']) && validDay(data)
           && data.seconds is int && data.seconds > 0;
       }
+      function manual(data) {
+        return data.keys().hasOnly(['day', 'kind', 'seconds']) && validDay(data)
+          && data.kind in ['Practice', 'Rehearsal', 'Lesson', 'Performance']
+          && data.seconds is int && data.seconds > 0 && data.seconds <= 86400
+          && data.seconds % 1800 == 0;
+      }
       function start(data) {
         return data.keys().hasOnly(['day', 'kind', 'startedAt', 'minutes']) && validDay(data)
           && data.kind in ['Practice', 'Rehearsal', 'Lesson', 'Performance']
@@ -26,9 +32,10 @@ service cloud.firestore {
             || (data.keys().hasOnly(['sessionId', 'finishedAt'])
               && data.finishedAt is int && data.finishedAt > 0));
       }
-      allow read: if owner();
+      allow read, delete: if owner();
       allow create: if owner() && sessionId.matches('[a-f0-9]{32}')
-        && (legacy(request.resource.data) || start(request.resource.data) || change(request.resource.data));
+        && (legacy(request.resource.data) || manual(request.resource.data)
+          || start(request.resource.data) || change(request.resource.data));
       // Retrying an acknowledged write after a reload must be harmless.
       allow update: if owner() && request.resource.data == resource.data;
     }

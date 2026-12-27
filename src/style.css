@@ -2534,3 +2534,46 @@ body {
   .mode-pill { padding-inline: 1px; min-width: 0; font-size: clamp(11px, 3.25vw, 14px); }
   .session-panel { right: -46px; }
 }
+
+/* Completed sessions live inside Settings, separate from the running timer. */
+.history-tools, .history-duration, #history-form label, #history-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.history-tools { margin-top: 10px; }
+.history-tools button { flex: 1; min-height: 38px; padding-inline: 5px; }
+#history-toggle::after { content: ' ▾'; }
+#history-toggle[aria-expanded='true']::after { content: ' ▴'; }
+#history-add, #history-save { color: var(--accent); }
+#history-save { background: var(--selected-bg); border-color: var(--accent); }
+#history-form, #history-list {
+  border-top: 1px solid var(--panel-border);
+  margin: 12px 0 0;
+  padding: 0;
+}
+#history-form label, .history-duration { margin-top: 10px; justify-content: space-between; }
+#history-form select, #history-form input {
+  width: 63%;
+  min-width: 0;
+  height: 40px;
+  padding: 0 6px;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--control-border);
+  border-radius: var(--control-radius);
+  color-scheme: dark;
+  font-size: 16px;
+}
+.history-duration span { margin-right: auto; }
+.history-duration button { width: 40px; height: 40px; padding: 0; font-size: 20px; }
+#history-duration { min-width: 70px; text-align: center; color: var(--text); font-size: 16px; }
+#history-list { list-style: none; overflow-y: auto; max-height: min(36dvh, 300px); }
+#history-list li { padding: 10px 0; }
+#history-list li + li { border-top: 1px solid var(--panel-border); }
+#history-list li div { flex: 1; min-width: 0; }
+#history-list strong { display: block; color: var(--text); font-size: 14px; }
+#history-list time { display: block; font-size: 12px; margin-top: 3px; }
+#history-list button { padding: 9px 8px; }
+#history-list .history-confirm { color: var(--warn); border-color: var(--warn); }

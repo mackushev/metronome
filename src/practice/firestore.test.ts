@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
 import { deleteApp, initializeApp } from 'firebase/app';
 import {
-  collection, connectFirestoreEmulator, doc, getDocs, getFirestore, onSnapshot, setDoc,
+  collection, connectFirestoreEmulator, deleteDoc, doc, getDocs, getFirestore, onSnapshot, setDoc, writeBatch,
 } from 'firebase/firestore';
 import { parseRecord, startRecord, timeline, type PracticeRecord } from './sessions';
 
@@ -43,6 +43,16 @@ it.skipIf(!process.env.METRONOME_EMULATOR_PORT)('shares one private session acro
     await expect(setDoc(doc(other, id('e')), start)).rejects.toMatchObject({ code: 'permission-denied' });
     await expect(setDoc(doc(phone, id('a')), { ...start, minutes: 120 })).rejects.toMatchObject({ code: 'permission-denied' });
     await expect(setDoc(doc(phone, id('f')), { ...start, bpm: 80 })).rejects.toMatchObject({ code: 'permission-denied' });
+    const manual = { day: start.day, kind: 'Lesson', seconds: 5400 };
+    await setDoc(doc(laptop, id('e')), manual);
+    await vi.waitFor(() => expect(records.get(id('e'))).toEqual(manual));
+    await expect(setDoc(doc(phone, id('f')), { ...manual, seconds: 61 })).rejects.toMatchObject({ code: 'permission-denied' });
+    await expect(deleteDoc(doc(other, id('e')))).rejects.toMatchObject({ code: 'permission-denied' });
+    await expect(deleteDoc(doc(guest, id('e')))).rejects.toMatchObject({ code: 'permission-denied' });
+    const batch = writeBatch(laptop.firestore);
+    for (const key of ['a', 'b', 'c', 'e']) batch.delete(doc(laptop, id(key)));
+    await batch.commit();
+    await vi.waitFor(() => expect([...records.keys()]).toEqual([id('d')]));
   } finally {
     stop();
     await Promise.all(apps.map(app => deleteApp(app)));

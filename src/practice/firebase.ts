@@ -2,7 +2,7 @@ import { initializeApp, type FirebaseOptions } from 'firebase/app';
 import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import {
   collection, doc, initializeFirestore, onSnapshot, persistentLocalCache,
-  persistentMultipleTabManager, setDoc,
+  persistentMultipleTabManager, setDoc, writeBatch,
 } from 'firebase/firestore';
 import type { PracticeCloud } from './log';
 import { parseRecord, type PracticeRecord } from './sessions';
@@ -37,5 +37,10 @@ export function createCloud(config: FirebaseOptions): PracticeCloud {
       }, error);
     },
     save: (uid, id, session) => setDoc(doc(sessions(uid), id), { ...session }),
+    remove(uid, ids) {
+      const batch = writeBatch(db);
+      for (const id of ids) batch.delete(doc(sessions(uid), id));
+      return batch.commit();
+    },
   };
 }

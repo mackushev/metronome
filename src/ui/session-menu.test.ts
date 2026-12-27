@@ -43,7 +43,7 @@ it('starts any type directly without playback and finishes at the actual elapsed
   expect(document.getElementById('session-title')!.textContent).toBe('Rehearsal');
   button('#session-finish').click();
   expect(log.history.active).toBeNull();
-  expect([...log.sessions.values()]).toEqual([{ day: '2026-01-01', seconds: 4500 }]);
+  expect([...log.sessions.values()]).toEqual([{ day: '2026-01-01', kind: 'Rehearsal', startedAt: start, seconds: 4500 }]);
   expect(new PracticeLog().sessions.size).toBe(1);
 });
 
@@ -70,7 +70,7 @@ it('starts at the first Play when confirmed, and extends the same session at exp
   expect(remaining()).toBe('3:30');
   vi.advanceTimersByTime(210 * minute);
   button('#session-finish').click();
-  expect([...log.sessions.values()]).toEqual([{ day: '2026-01-01', seconds: 270 * 60 }]);
+  expect([...log.sessions.values()]).toEqual([{ day: '2026-01-01', kind: 'Lesson', startedAt: start, seconds: 270 * 60 }]);
 });
 
 it('expires the suggestion without registering or repeating it', () => {
@@ -99,5 +99,5 @@ it('restores a running session and counts a closed-app timeout without another p
   vi.setSystemTime(start + 180 * minute);
   const restored = new PracticeLog();
   expect(restored.history.active).toBeNull();
-  expect([...restored.sessions.values()]).toEqual([{ day: '2026-01-01', seconds: 3600 }]);
+  expect([...restored.sessions.values()]).toEqual([{ day: '2026-01-01', kind: 'Practice', startedAt: start, seconds: 3600 }]);
 });

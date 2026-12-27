@@ -71,6 +71,11 @@ page. Each mode has its own URL for analytics and deep-linking:
   counts elapsed time. Otherwise the full planned duration counts, even
   with the app closed. An open app offers an extension at the deadline.
   Previously recorded playback statistics remain in the totals.
+- **History** in ☰ Settings lists completed sessions, newest dates first.
+  Use **+ Add session** for today or a past date, choose the type, and
+  adjust the duration in 30-minute steps. To remove an entry, select
+  **Delete** and then **Confirm**. Both actions update the totals without
+  changing the active timer.
 
 ## Development
 
@@ -95,8 +100,8 @@ Pushes to `main` are deployed to GitHub Pages automatically
 3. Create the default Cloud Firestore database, Standard edition, in
    production mode. Choose a region near your users. In Firestore → Rules
    publish [firestore.rules](firestore.rules) for this dedicated project.
-   The rules only allow an authenticated owner to read and append their own
-   session records, including identical retries.
+   The rules allow the authenticated owner to read, add and delete their
+   own session records. Writes can be retried with identical data.
 4. Copy `.env.example` to `.env.local`. Fill the four variables from Project
    settings → General → Your apps → SDK setup and configuration → Config.
    Use `apiKey`, `authDomain`, `projectId` and `appId` respectively.
@@ -107,14 +112,16 @@ Pushes to `main` are deployed to GitHub Pages automatically
    these values, the app still records local practice and disables sign-in.
 
 **Upgrading an existing project:** publish the updated [firestore.rules](firestore.rules)
-before deploying the session timer. The previous rules accept only playback
-durations. Existing records need no migration.
+before deploying History. The previous rules reject manually added sessions
+and deletions. Existing records need no migration.
 
 To check sync, sign in on two browsers with the same account. Start a session
 in one, extend it in the other, then finish it. Both should show one completed
 session. Repeat offline and reconnect. Each start (type, local day, timestamp
-and minutes), extension and early finish is a separate immutable record under
-`users/{uid}/sessions/{randomId}`. Devices derive the same deadline without
+and minutes), extension and early finish is a separate record under
+`users/{uid}/sessions/{randomId}`. Manual sessions store day, type and
+duration. Deletion removes the selected session and its associated records
+in a single batch. Devices derive the same deadline without
 writing timer ticks. Overlapping starts resolve to the earliest start.
 Settings stay on the device. Guest records
 move into the account only when the user chooses Import. Sign-out switches

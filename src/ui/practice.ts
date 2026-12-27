@@ -1,5 +1,6 @@
 import { PracticeLog, type PracticeCloud } from '../practice/log';
 import { duration, localDay, totals } from '../practice/stats';
+import { bindHistory } from './history';
 
 const config = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -36,6 +37,7 @@ function authError(reason: unknown): string {
 
 export function bindPractice() {
   const log = new PracticeLog();
+  bindHistory(log);
   const auth = document.querySelector<HTMLButtonElement>('#practice-auth')!;
   const avatar = document.querySelector<HTMLImageElement>('#practice-avatar')!;
   const name = document.getElementById('practice-user')!;

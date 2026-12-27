@@ -44,3 +44,17 @@ it('validates record types and omits unrelated local fields', () => {
   expect(parseRecord({ sessionId: a, addMinutes: 5 })).toBeNull();
   expect(parseRecord({ sessionId: b, finishedAt: -1 })).toBeNull();
 });
+
+it('keeps manual entries separate from the live timer and groups duplicate starts for removal', () => {
+  const records = new Map<string, PracticeRecord>([
+    [a, startRecord('Practice', 60, now)],
+    [b, startRecord('Lesson', 60, now + 1000)],
+    ['ext', { sessionId: a, addMinutes: 30 }],
+    ['stop', { sessionId: b, finishedAt: now + 30000 }],
+    ['manual', { kind: 'Rehearsal', day: '2026-01-01', seconds: 5400 }],
+  ]);
+  const history = timeline(records, now + 50000);
+  expect(history.active?.id).toBe(a);
+  expect([...history.completed.keys()]).toEqual(['manual']);
+  expect(history.related.get(a)).toEqual(['ext', b, 'stop']);
+});

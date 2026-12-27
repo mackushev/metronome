@@ -10,7 +10,8 @@ interface Start {
   minutes: 60 | 120;
 }
 type Change = { sessionId: string; addMinutes: Extension } | { sessionId: string; finishedAt: number };
-export type PracticeRecord = Session | Start | Change;
+export type PracticeRecord = (Session & { kind?: Kind }) | Start | Change;
+export type HistoryItem = Session & { kind?: Kind; startedAt?: number };
 export interface TimedSession {
   id: string;
   kind: Kind;
@@ -23,13 +24,27 @@ export function startRecord(kind: Kind, minutes: 60 | 120, startedAt: number): S
   return { kind, minutes, startedAt, day: localDay(new Date(startedAt)) };
 }
 
+export function manualRecord(day: string, kind: Kind, minutes: number): PracticeRecord | null {
+  const date = new Date(day + 'T12:00:00');
+  if (!Number.isFinite(date.getTime()) || localDay(date) !== day || day > localDay()
+    || !KINDS.includes(kind) || !Number.isInteger(minutes) || minutes < 30
+    || minutes > 1440 || minutes % 30 !== 0) return null;
+  return { day, kind, seconds: minutes * 60 };
+}
+
 function timestamp(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 }
 
 // Reconstruct only allowed fields. Local queue metadata must never be uploaded.
 export function parseRecord(value: unknown): PracticeRecord | null {
-  if (validSession(value)) return { day: value.day, seconds: value.seconds };
+  if (validSession(value)) {
+    const { day, seconds } = value;
+    if (!('kind' in value)) return { day, seconds };
+    const kind = value.kind as Kind;
+    return KINDS.includes(kind) && seconds <= 86400 && seconds % 1800 === 0
+      ? { day, seconds, kind } : null;
+  }
   if (!value || typeof value !== 'object') return null;
   const r = value as Record<string, unknown>;
   if (typeof r.sessionId === 'string' && /^[a-f0-9]{32}$/.test(r.sessionId)) {
@@ -48,13 +63,20 @@ export function parseRecord(value: unknown): PracticeRecord | null {
 // Immutable operations make replays idempotent and preserve concurrent extensions.
 // Expiration is derived from the deadline, so it works even with every device closed.
 export function timeline(records: Map<string, PracticeRecord>, now: number) {
-  const completed = new Map<string, Session>();
+  const completed = new Map<string, HistoryItem>();
+  const related = new Map<string, string[]>();
+  function link(parent: string, id: string) {
+    const group = related.get(parent) ?? [];
+    group.push(id);
+    related.set(parent, group);
+  }
   const starts: [string, Start][] = [];
   const changes = new Map<string, { minutes: number; stop: number }>();
   for (const [id, record] of records) {
     if ('seconds' in record) completed.set(id, record);
     else if ('startedAt' in record) starts.push([id, record]);
     else {
+      link(record.sessionId, id);
       const change = changes.get(record.sessionId) ?? { minutes: 0, stop: Infinity };
       if ('addMinutes' in record) change.minutes += record.addMinutes;
       else change.stop = Math.min(change.stop, record.finishedAt);
@@ -67,18 +89,23 @@ export function timeline(records: Map<string, PracticeRecord>, now: number) {
   let latest: TimedSession | null = null;
   for (const [id, start] of starts) {
     const { startedAt, kind, minutes, day } = start;
-    if (latest && startedAt < latest.end) continue;
+    if (latest && startedAt < latest.end) {
+      // Remove duplicate starts together so deleting a session cannot revive one.
+      link(latest.id, id);
+      for (const child of related.get(id) ?? []) link(latest.id, child);
+      continue;
+    }
     const change = changes.get(id);
     const deadline = startedAt + (minutes + (change?.minutes ?? 0)) * 60000;
     const finished = change !== undefined && Number.isFinite(change.stop);
     const end = Math.max(startedAt, Math.min(deadline, change?.stop ?? Infinity));
     latest = { id, kind, startedAt, end, finished };
     if (finished || end <= now) {
-      completed.set(id, { day, seconds: Math.max(1, Math.round((end - startedAt) / 1000)) });
+      completed.set(id, { day, kind, startedAt, seconds: Math.max(1, Math.round((end - startedAt) / 1000)) });
     }
   }
   const active = latest && !latest.finished && latest.end > now ? latest : null;
-  return { completed, latest, active };
+  return { completed, latest, active, related };
 }
 
 export function timeLeft(ms: number): string {

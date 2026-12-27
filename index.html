@@ -96,6 +96,29 @@
               </div>
               <div id="practice-status" role="status"></div>
               <button id="practice-import" type="button" hidden></button>
+              <div class="history-tools">
+                <button id="history-toggle" type="button" aria-controls="history-list" aria-expanded="false">History</button>
+                <button id="history-add" type="button" aria-controls="history-form" aria-expanded="false">+ Add session</button>
+              </div>
+              <form id="history-form" hidden>
+                <label>Date <input id="history-date" type="date" required /></label>
+                <label>Session type
+                  <select id="history-kind" required>
+                    <option value="" disabled selected>Choose type</option>
+                  </select>
+                </label>
+                <div class="history-duration">
+                  <span>Duration</span>
+                  <button type="button" id="history-less" aria-label="Subtract 30 minutes">−</button>
+                  <output id="history-duration" aria-label="Duration"></output>
+                  <button type="button" id="history-more" aria-label="Add 30 minutes">+</button>
+                </div>
+                <div class="history-tools">
+                  <button type="button" id="history-cancel">Cancel</button>
+                  <button type="submit" id="history-save">Add session</button>
+                </div>
+              </form>
+              <ul id="history-list" aria-label="Completed sessions" hidden></ul>
             </section>
             <div class="balance-label settings-first-label">Beat sound</div>
             <div class="row seg" id="sound-seg"></div>

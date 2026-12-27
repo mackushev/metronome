@@ -13,10 +13,11 @@ export interface PracticeCloud {
   watch: (uid: string, next: (data: Map<string, PracticeRecord>, cached: boolean) => void,
     error: () => void) => () => void;
   save: (uid: string, id: string, data: PracticeRecord) => Promise<void>;
+  remove: (uid: string, ids: string[]) => Promise<void>;
 }
 
 const PREFIX = 'metronome-practice-v1:';
-type Entry = PracticeRecord & { owner: string | null };
+type Entry = (PracticeRecord & { owner: string | null }) | { removeIds: string[]; owner: string };
 
 // Guest sessions and unacknowledged writes survive a reload. One key per
 // session avoids overwriting another tab's work during a read-modify-write.
@@ -57,9 +58,16 @@ export class PracticeLog {
         if (!key.startsWith(PREFIX)) continue;
         try {
           const entry = JSON.parse(localStorage.getItem(key) ?? 'null');
+          const id = key.slice(PREFIX.length);
+          if (typeof entry?.owner === 'string' && Array.isArray(entry.removeIds)
+            && entry.removeIds[0] === id && entry.removeIds.every((key: unknown) =>
+              typeof key === 'string' && /^[a-f0-9]{32}$/.test(key))) {
+            this.local.set(id, { owner: entry.owner, removeIds: entry.removeIds });
+            continue;
+          }
           const record = parseRecord(entry);
           if (record && (entry.owner === null || typeof entry.owner === 'string')) {
-            this.local.set(key.slice(PREFIX.length), { ...record, owner: entry.owner });
+            this.local.set(id, { ...record, owner: entry.owner });
           }
         } catch { /* Ignore a damaged entry without discarding other sessions. */ }
       }
@@ -101,7 +109,13 @@ export class PracticeLog {
   historyAt(now: number) {
     const merged = new Map(this.remote);
     for (const [id, entry] of this.local) {
-      if (entry.owner === this.owner) merged.set(id, entry);
+      if (entry.owner !== this.owner) continue;
+      if ('removeIds' in entry) {
+        for (const removed of entry.removeIds) merged.delete(removed);
+      } else {
+        const { owner: _owner, ...record } = entry;
+        merged.set(id, record);
+      }
     }
     return timeline(merged, now);
   }
@@ -120,6 +134,25 @@ export class PracticeLog {
     catch { this.storageFailed = true; }
   }
 
+  private forget(id: string) {
+    this.local.delete(id);
+    try { localStorage.removeItem(PREFIX + id); }
+    catch { this.storageFailed = true; }
+  }
+
+  removeCompleted(id: string) {
+    const history = this.history;
+    if (!history.completed.has(id)) return;
+    const related = history.related.get(id) ?? [];
+    // Replace any unsent start with a durable deletion. One batch removes
+    // its start, extensions and finish even when reconnecting after a reload.
+    if (this.owner) this.put(id, { owner: this.owner, removeIds: [id, ...related] });
+    else this.forget(id);
+    for (const child of related) this.forget(child);
+    this.flush();
+    this.refresh();
+  }
+
   record(session: PracticeRecord, owner: string | null = this.owner) {
     // randomUUID is unavailable on LAN HTTP development origins.
     const id = Array.from(crypto.getRandomValues(new Uint8Array(16)),
@@ -129,6 +162,7 @@ export class PracticeLog {
     this.put(id, { ...record, owner });
     this.flush();
     this.refresh();
+    return id;
   }
 
   importGuests() {
@@ -148,16 +182,24 @@ export class PracticeLog {
     for (const [id, entry] of this.local) {
       if (entry.owner !== uid || this.pending.has(id)) continue;
       this.pending.add(id);
-      const { owner: _owner, ...session } = entry;
-      this.cloud.save(uid, id, session).then(() => {
-        if (this.owner === uid) this.remote.set(id, session);
-        this.local.delete(id);
-        try { localStorage.removeItem(PREFIX + id); }
-        catch { this.storageFailed = true; }
+      const { owner: _owner, ...record } = entry;
+      const write = 'removeIds' in record
+        ? this.cloud.remove(uid, record.removeIds)
+        : this.cloud.save(uid, id, record);
+      write.then(() => {
+        if (this.owner === uid) {
+          if ('removeIds' in record) {
+            for (const removed of record.removeIds) this.remote.delete(removed);
+          } else if (this.local.has(id)) this.remote.set(id, record);
+        }
+        const current = this.local.get(id);
+        if (current && ('removeIds' in current) === ('removeIds' in record)) this.forget(id);
       }, () => {
         if (this.owner === uid) this.writeFailed = true;
       }).finally(() => {
         this.pending.delete(id);
+        const current = this.local.get(id);
+        if (current && 'removeIds' in current && !('removeIds' in record)) this.flush();
         this.refresh();
       });
     }
