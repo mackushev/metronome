@@ -6,12 +6,19 @@ import { localDay } from '../practice/stats';
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   vi.doUnmock('../practice/firebase');
   vi.resetModules();
 });
 
 async function setup() {
+  // Keep the practice log isolated even when Node exposes persistent Web Storage.
+  vi.stubGlobal('localStorage', Object.create({
+    getItem(this: Record<string, string>, key: string) { return this[key] ?? null; },
+    setItem(this: Record<string, string>, key: string, value: string) { this[key] = value; },
+    removeItem(this: Record<string, string>, key: string) { delete this[key]; },
+  }));
   const html = readFileSync('index.html', 'utf8');
   document.body.innerHTML = html.match(/<body>([\s\S]*)<\/body>/)![1];
   for (const key of ['API_KEY', 'PROJECT_ID', 'APP_ID', 'AUTH_DOMAIN']) {
