@@ -1,7 +1,8 @@
 import type { PracticeLog } from '../practice/log';
 import type { AppMode } from '../state';
-import { tempo, type Song } from '../songs/model';
+import { songId, tempo, type Song } from '../songs/model';
 import { bindPlayer } from '../songs/youtube';
+import { bindPlaylist } from './playlist';
 import { bindSongEditor } from './song-editor';
 
 const retryDelays = [5000, 15000, 45000];
@@ -47,7 +48,10 @@ export function bindSongs(log: PracticeLog, actions: {
   const pulse = el('song-pulse');
   const desktop = window.matchMedia?.('(min-width: 760px) and (hover: hover) and (pointer: fine)');
   const player = bindPlayer(actions.videoStarted);
+  const playlist = bindPlaylist(() => editing && uid && log.songs && !failure && loaded && !writing
+    ? { uid, songs, cloud: log.songs, cached } : null);
   const editor = bindSongEditor({
+    playlist: playlist.open,
     save: song => void write(song),
     remove: () => void write(null),
     cancel: () => select(null),
@@ -146,6 +150,7 @@ export function bindSongs(log: PracticeLog, actions: {
       : changed ? 'Song changed on another device. Reopen it to get the latest version.'
       : cached ? 'Cached library · Waiting for sync…' : '';
     el('open-songs').textContent = current ? 'Practice this song →' : 'Back to Songs';
+    el('import-playlist').hidden = !editing || !uid || !!failure || !loaded || writing;
     el('song-new').hidden = !editing || !!failure || !loaded;
     for (const id of ['song-save', 'song-delete']) {
       (el(id) as HTMLButtonElement).disabled = !!failure || writing;
@@ -156,8 +161,7 @@ export function bindSongs(log: PracticeLog, actions: {
 
   async function write(song: Song | null) {
     if (!editing || !uid || !log.songs || writing || failure) return;
-    const id = selected ?? Array.from(crypto.getRandomValues(new Uint8Array(16)),
-      byte => byte.toString(16).padStart(2, '0')).join('');
+    const id = selected ?? songId();
     const token = generation;
     writing = true;
     body.inert = true;
@@ -183,6 +187,7 @@ export function bindSongs(log: PracticeLog, actions: {
   }
 
   function connect() {
+    playlist.dismiss();
     generation++;
     uid = isLibrary(mode) ? log.owner : null;
     songs = new Map();
@@ -244,6 +249,7 @@ export function bindSongs(log: PracticeLog, actions: {
 
   function show(next: AppMode) {
     const wasOpen = isLibrary(mode);
+    if (wasOpen) playlist.dismiss();
     mode = next;
     editing = mode === 'studio' && (desktop?.matches ?? true);
     root.hidden = !isLibrary(mode);
@@ -262,6 +268,7 @@ export function bindSongs(log: PracticeLog, actions: {
     // A window resize must not reset a draft or interrupt playback.
     if (isLibrary(mode) && !editing) el('open-studio').hidden = !desktop.matches;
   });
+  el('import-playlist').onclick = () => playlist.open();
   el('open-studio').onclick = () => {
     if (mode === 'studio') show(mode);
     else actions.navigate('studio');

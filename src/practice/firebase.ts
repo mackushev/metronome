@@ -2,7 +2,7 @@ import { initializeApp, type FirebaseOptions } from 'firebase/app';
 import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import {
   collection, deleteDoc, doc, getCountFromServer, initializeFirestore, limit, query, onSnapshot, persistentLocalCache,
-  persistentMultipleTabManager, setDoc, writeBatch, type Firestore,
+  persistentMultipleTabManager, runTransaction, setDoc, writeBatch, type Firestore,
 } from 'firebase/firestore';
 import { parseSong, type Song, type SongCloud } from '../songs/model';
 import type { PracticeCloud } from './log';
@@ -18,6 +18,22 @@ export function createCloud(config: FirebaseOptions): PracticeCloud {
   });
   const sessions = (uid: string) => collection(db, 'users', uid, 'sessions');
   const library = songCloud(db);
+  const siteKey = import.meta.env.VITE_RECAPTCHA_SITE_KEY?.trim();
+  if (siteKey) {
+    // Load the attestation provider only when Studio requests a playlist.
+    let check: import('firebase/app-check').AppCheck | undefined;
+    library.playlistTokens = async uid => {
+      const user = auth.currentUser;
+      if (!user || user.uid !== uid) throw new Error('Account changed');
+      const { getToken, initializeAppCheck, ReCaptchaEnterpriseProvider } = await import('firebase/app-check');
+      check ??= initializeAppCheck(app, {
+        provider: new ReCaptchaEnterpriseProvider(siteKey), isTokenAutoRefreshEnabled: false,
+      });
+      const [idToken, { token: appToken }] = await Promise.all([user.getIdToken(), getToken(check)]);
+      if (auth.currentUser !== user) throw new Error('Account changed');
+      return { idToken, appToken };
+    };
+  }
   if (import.meta.env.DEV) {
     // Only check the signed-in user's collections. Never log tokens, document
     // contents or identifying account details in the diagnostic output.
@@ -81,6 +97,30 @@ export function songCloud(db: Firestore): SongCloud {
         }
         next(data, snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites);
       }, error);
+    },
+    async importSongs(uid, changes) {
+      // Read before writing so a concurrent edit never loses its settings,
+      // primary version or links. A deleted destination must stay deleted.
+      await runTransaction(db, async tx => {
+        const refs = changes.map(change => doc(songs(uid), change.id));
+        const snapshots = await Promise.all(refs.map(ref => tx.get(ref)));
+        changes.forEach(({ existing, song }, i) => {
+          const snapshot = snapshots[i];
+          if (snapshot.exists() !== existing) throw new Error('Library changed');
+          if (!existing) {
+            tx.set(refs[i], song);
+            return;
+          }
+          const current = parseSong(snapshot.data());
+          if (!current) throw new Error('Invalid song');
+          const ids = new Set(current.videos.map(video => video.id));
+          const added = song.videos.filter(video => !ids.has(video.id));
+          if (added.length) tx.update(refs[i], {
+            videos: [...current.videos, ...added],
+            primary: current.videos.length ? current.primary : song.primary,
+          });
+        });
+      });
     },
     save: (uid, id, song) => setDoc(doc(songs(uid), id), { ...song }),
     remove: (uid, id) => deleteDoc(doc(songs(uid), id)),

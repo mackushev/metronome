@@ -62,6 +62,7 @@ beforeAll(async () => {
     watch: () => () => {}, login: vi.fn(), logout: vi.fn(), save: vi.fn(), remove: vi.fn(),
     songs: {
       checkAccess,
+      importSongs: vi.fn(),
       watch(_uid, next, error) {
         attempts++;
         rejectWatch = error;
@@ -122,9 +123,11 @@ it('navigates from guest to Studio, creates a song with two lessons, rehearses a
   expect(playerEvents[0].videoId).toBe('example0002');
   playerEvents[0].events.onReady();
   expect(field('song-speed').disabled).toBe(false);
-  field('song-speed').value = '0.75';
-  change(field('song-speed'));
+  field('song-speed').value = '75';
+  field('song-speed').dispatchEvent(new Event('input'));
+  playerEvents[0].events.onPlaybackRateChange();
   expect(rate).toBe(0.75);
+  expect(el('song-speed-value').textContent).toBe('75%');
   field('song-version').value = '0';
   change(field('song-version'));
   await Promise.resolve();

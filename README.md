@@ -39,7 +39,9 @@ enter a title. Valid tempos are 20–300 BPM and meters are 1–16 beats over
 Firestore stores one document per song at
 `users/{uid}/songs/{songId}` with video IDs and labels. Media stays on
 YouTube. Selecting a video loads its embedded player over the network.
-Available speeds depend on that video. If embedding is blocked, use
+Drag **Speed** from 70% to 110% in 5% steps. Use **↺** to return to 100%.
+If YouTube rounds or declines a speed, the slider shows the confirmed
+playback speed and explains the difference. If embedding is blocked, use
 **Open on YouTube**.
 
 On phones, **Songs** is read-only. Search by title or artist. **Start click**
@@ -47,6 +49,66 @@ uses the song tempo and meter with your sound, volume and timing offset.
 **Stage** starts the click and opens a full-screen beat display. Tap to
 stop or restart. Starting a video stops the click and vice versa.
 Your regular tempo, trainer, accents and subdivisions stay unchanged.
+
+### Import a YouTube playlist
+
+In desktop Studio, paste a playlist into the YouTube field, or select
+**Import playlist**, paste a link and choose **Preview**. Video links
+with a list parameter also offer **Import entire playlist**.
+
+Studio groups versions by artist and title and skips video IDs already
+present in the library. It recognizes common labels such as Live, Cover,
+Drumless and Lesson. Check the proposed matches, especially when titles
+omit the artist. Use **Move to…** to merge, split or skip a video. Nothing
+is written until you choose **Import**. Existing songs keep their tempo,
+meter, notes and main video. Imports are saved in transactions of up to
+100 songs. After an interrupted import, preview again to skip saved links.
+
+Use public or unlisted playlists. Studio imports links and metadata only.
+For full playlists the browser sends the playlist ID, a page token, the
+Firebase ID token and a Firebase App Check token to the Cloudflare Worker.
+It verifies the Google sign-in, Firebase project and web app before requesting
+each page. Failed requests cancel the preview. The Worker has no Firestore
+credentials. The browser writes to the signed-in user's existing library.
+
+#### Set up the playlist Worker
+
+1. Enable [YouTube Data API v3](https://developers.google.com/youtube/v3/docs/playlistItems/list)
+   and create a separate standard API key restricted to only that API.
+2. Check the Firebase IDs and allowed origins in `worker/wrangler.jsonc`.
+   From `worker/` use Node 24, run `npm ci`, `npm run check`, `npm test`
+   and `npm run deploy` with Wrangler signed in. If deploying to a different
+   account, update the trusted HTTPS endpoint in `src/songs/playlist.ts`
+   and its test before building Studio.
+3. In the Worker's **Settings → Variables and Secrets**, add
+   `YOUTUBE_API_KEY` as a **Secret** and deploy. Keep this key out of Vite,
+   GitHub Pages and the repository.
+4. Register the Firebase web app with
+   [App Check and reCAPTCHA Enterprise](https://firebase.google.com/docs/app-check/web/recaptcha-enterprise-provider).
+   Use a score-based website key restricted to the site's hostname
+   (`mackushev.github.io` here). The Worker checks App Check independently.
+   No changes to Auth or Firestore enforcement are required.
+5. Set the **public** site key in GitHub Actions repository variables as
+   `VITE_RECAPTCHA_SITE_KEY` and rebuild Pages. Verify sign-in, preview
+   and import with a public playlist. Check that re-import skips saved videos.
+
+For automatic updates, connect the GitHub repository under the existing
+Worker's **Settings → Builds**. Set production branch `main`, root directory
+`worker`, Node version 24, build command `npm run check && npm test` and
+deploy command `npx wrangler deploy`. Keep the YouTube secret in the Worker.
+Pages CI also runs Worker checks before publishing the web app.
+
+Each user can start 20 previews and request 200 pages per Pacific day.
+The shared cap is 9,000 pages. A SQLite Durable Object stores daily counters
+keyed by a daily hash of the UID and clears them on the next active day.
+Counts include failed YouTube requests. Pages contain up to 50 entries.
+
+With no site key at build time, Studio can preview the queue exposed by the
+[YouTube embedded player](https://developers.google.com/youtube/iframe_api_reference#Retrieving_playlist_information)
+and read titles with oEmbed, without calling the Worker. This mode can miss
+unavailable videos and part of a long playlist. The preview shows the count
+returned by YouTube. Once configured, verification errors never fall back
+to the player.
 
 ### Core
 

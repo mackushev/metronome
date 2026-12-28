@@ -154,9 +154,27 @@
       <main id="library" hidden>
         <div class="song-bar">
           <h1 id="library-heading">Songs</h1>
+          <button id="import-playlist" hidden>Import playlist</button>
           <button id="open-studio">Studio</button>
           <button id="open-songs" hidden>Back to Songs</button>
         </div>
+        <dialog id="playlist-dialog" aria-labelledby="playlist-heading">
+          <div class="song-bar">
+            <h2 id="playlist-heading">Import YouTube playlist</h2>
+            <button type="button" id="playlist-close" aria-label="Close import">✕</button>
+          </div>
+          <form id="playlist-form">
+            <input id="playlist-url" inputmode="url" aria-label="Playlist link" placeholder="Paste a YouTube playlist link" required />
+            <button id="playlist-read">Preview</button>
+          </form>
+          <div id="playlist-screen" hidden></div>
+          <p id="playlist-status" role="status"></p>
+          <section id="playlist-groups" aria-label="Proposed songs"></section>
+          <div class="song-bar" id="playlist-actions" hidden>
+            <span id="playlist-summary"></span>
+            <button class="song-primary" id="playlist-save">Import</button>
+          </div>
+        </dialog>
         <div id="library-login">
           <p>Sign in with Google to open your song library on all your devices.</p>
           <button id="song-settings">Open settings</button>
@@ -185,9 +203,16 @@
               <label>YouTube<select id="song-version"></select></label>
               <div id="song-screen"></div>
               <div class="song-bar">
-                <label>Speed <select id="song-speed" disabled></select></label>
+                <div class="song-speed-control">
+                  <label for="song-speed">Speed</label>
+                  <input id="song-speed" type="range" min="70" max="110" step="5" value="100"
+                    aria-valuetext="100%" aria-describedby="song-speed-note" disabled />
+                  <output id="song-speed-value" for="song-speed">100%</output>
+                  <button type="button" id="song-speed-reset" aria-label="Reset speed to 100%" title="Reset speed to 100%" disabled>↺</button>
+                </div>
                 <a id="song-external" target="_blank" rel="noopener">Open on YouTube ↗</a>
               </div>
+              <small id="song-speed-note" role="status"></small>
             </div>
             <p id="song-notes"></p>
           </section>
@@ -201,11 +226,12 @@
             <div id="song-videos"></div>
             <template id="video-template">
               <div class="video-row">
-                <input class="video-url" type="text" inputmode="url" aria-label="YouTube URL" placeholder="Paste a YouTube link" />
+                <input class="video-url" type="text" inputmode="url" aria-label="YouTube URL" placeholder="Paste a YouTube video or playlist link" />
                 <select aria-label="Category"></select>
                 <input class="video-label" maxlength="200" placeholder="Version name" aria-label="Version name" />
                 <label><input type="radio" name="primary" /> Main</label>
                 <button type="button" aria-label="Remove video">✕</button>
+                <button type="button" class="video-playlist" hidden>Import entire playlist</button>
                 <small class="video-source" role="status"></small>
               </div>
             </template>

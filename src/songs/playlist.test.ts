@@ -1,0 +1,211 @@
+// @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { afterEach, expect, it, vi } from 'vitest';
+import { playlistId, type Song, type SongCloud } from './model';
+import { videoDetails } from './metadata';
+import { changesFor, groups, planPlaylist, readPlaylist } from './playlist';
+import { bindPlaylist } from '../ui/playlist';
+import { bindSongEditor } from '../ui/song-editor';
+
+const list = 'PL_example01234';
+const tokens = async () => ({ idToken: 'example-user', appToken: 'example-app' });
+const link = 'https://www.youtube.com/playlist?list=' + list;
+const id = (n: number) => 'example' + String(n).padStart(4, '0');
+const track = (n: number, title: string) => ({ id: id(n), ...videoDetails(title, '') });
+const song: Song = { artist: 'Example Band', title: 'One', bpm: 105, unit: 8, beats: 7, notes: 'Keep',
+  primary: 0, videos: [{ id: id(1), category: 'Cover', label: 'My favorite' }] };
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  delete window.YT;
+});
+
+it('accepts playlist permalinks and video share links with list, rejects other origins', () => {
+  for (const url of [link, 'music.youtube.com/playlist?list=' + list,
+    'youtu.be/' + id(1) + '?list=' + list, 'https://m.youtube.com/watch?v=' + id(2) + '&list=' + list]) {
+    expect(playlistId(url)).toBe(list);
+  }
+  for (const url of [link + '%26', 'https://notyoutube.com/playlist?list=PLabc', 'https://youtube.com/watch?v=' + id(1)]) {
+    expect(playlistId(url)).toBeNull();
+  }
+});
+
+it('recognizes duplicates and combines live, lesson, cover and drumless versions without merging namesakes', () => {
+  const library = new Map([['saved', song]]);
+  const tracks = [
+    track(1, 'Alias — Renamed'), track(2, 'Alias — Renamed (Lesson)'),
+    track(3, 'EXAMPLE BAND - One (Live in 2024)'), track(4, 'Other Band — One (Drumless)'),
+    track(5, 'Группа — Два (разбор)'), track(6, 'группа - Два (Official Video)'),
+    track(7, 'Группа — Два (без барабанов)'), track(8, 'Группа — Два | Drum Cover'),
+    track(9, 'One (Drum Lesson)'), track(8, 'Duplicate'),
+  ];
+  const plan = planPlaylist(tracks, library);
+  const changes = changesFor(plan);
+  expect(changes).toHaveLength(4);
+  expect(plan.known).toBe(2);
+  expect(changes[0]).toMatchObject({ existing: true, id: 'saved', song: { notes: 'Keep', bpm: 105 } });
+  expect(changes[0].song.videos.map(v => v.id)).toEqual([id(2), id(3)]);
+  expect(changes[1].song.artist).toBe('Other Band');
+  expect(changes[2].song.primary).toBe(1);
+  expect(changes[2].song.videos.map(v => v.category)).toEqual(['Lesson', 'Original', 'Drumless', 'Cover']);
+  expect(changes[3].song.artist).toBe('');
+  for (const change of changes) library.set(change.id, { ...change.song,
+    videos: [...(library.get(change.id)?.videos ?? []), ...change.song.videos] });
+  expect(changesFor(planPlaylist(tracks, library))).toHaveLength(0);
+  expect(song.videos).toHaveLength(1);
+});
+
+it('follows all Data API pages and reports unavailable items and duplicates', async () => {
+  const item = (n: number) => ({ id: id(n), title: 'Song ' + n, channel: 'Artist - Topic' });
+  const reply = (data: unknown) => ({ ok: true, json: async () => data });
+  const request = vi.fn().mockResolvedValueOnce(reply({ items: Array.from({ length: 50 }, (_, i) => item(i)), nextPageToken: 'next' }))
+    .mockResolvedValueOnce(reply({ items: [item(50), item(1), null, { title: 'Deleted video' }] }));
+  vi.stubGlobal('fetch', request);
+  const result = await readPlaylist(list, document.body, new AbortController().signal, vi.fn(), tokens);
+  expect(result.tracks).toHaveLength(51);
+  expect(result.tracks[50].artist).toBe('Artist');
+  expect(request).toHaveBeenCalledTimes(2);
+  for (const [url, options] of request.mock.calls) {
+    expect(url).toBe('https://metronome-playlists.metronome-playlists.workers.dev/v1/playlist');
+    expect(options).toMatchObject({ method: 'POST', credentials: 'omit', redirect: 'error' });
+    expect(options.headers).toEqual({ 'Content-Type': 'application/json',
+      Authorization: 'Bearer example-user', 'X-Firebase-AppCheck': 'example-app' });
+  }
+  expect(JSON.parse(request.mock.calls[1][1].body)).toEqual({ list, pageToken: 'next' });
+  expect(result).toMatchObject({ duplicates: 1, unavailable: 2 });
+});
+
+function setup() {
+  document.body.innerHTML = readFileSync('index.html', 'utf8').match(/<body>([\s\S]*)<\/body>/)![1];
+  const dialog = document.querySelector('dialog')!;
+  dialog.showModal = () => { dialog.open = true; };
+  dialog.close = () => { dialog.open = false; };
+  const destroy = vi.fn();
+  const request = vi.fn(async (url: URL) => {
+    const video = url.searchParams.get('url')!;
+    if (video.endsWith(id(4))) return { ok: false };
+    return { ok: true, json: async () => ({ title: 'Example Band — One ' + (video.endsWith(id(2)) ? '(Drumless)' : '(Lesson)') }) };
+  });
+  vi.stubGlobal('fetch', request);
+  window.YT = {
+    Player: class {
+      constructor(_mount: HTMLElement, options: ConstructorParameters<NonNullable<Window['YT']>['Player']>[1]) {
+        expect(options.playerVars).toMatchObject({ list, listType: 'playlist', autoplay: 0 });
+        queueMicrotask(() => options.events.onReady());
+      }
+      getPlaylist = () => [id(2), id(3), id(3), id(4)];
+      destroy = destroy;
+      pauseVideo = vi.fn();
+      getPlaybackRate = () => 1;
+      getAvailablePlaybackRates = () => [1];
+      setPlaybackRate = vi.fn();
+    },
+  };
+  const cloud: SongCloud = { watch: vi.fn(), importSongs: vi.fn(async () => {}), save: vi.fn(), remove: vi.fn() };
+  const songs = new Map([['saved', song]]);
+  const importer = bindPlaylist(() => ({ uid: 'user', cloud, songs }));
+  return { importer, cloud, request, destroy, songs, dialog };
+}
+
+it('opens a playlist pasted into Studio, previews before writing, splits and skips individual videos', async () => {
+  const { importer, cloud, request, destroy, dialog } = setup();
+  const editor = bindSongEditor({ playlist: importer.open, save: vi.fn(), cancel: vi.fn(), remove: vi.fn() });
+  editor.open();
+  const paste = new Event('paste', { cancelable: true });
+  Object.defineProperty(paste, 'clipboardData', { value: { getData: () => link } });
+  document.querySelector('.video-url')!.dispatchEvent(paste);
+  expect(paste.defaultPrevented).toBe(true);
+  expect(dialog.open).toBe(true);
+  await vi.waitFor(() => expect(dialog.querySelectorAll('.playlist-track')).toHaveLength(2));
+  expect(destroy).toHaveBeenCalledOnce();
+  expect(request).toHaveBeenCalledTimes(3);
+  expect(cloud.importSongs).not.toHaveBeenCalled();
+  expect(dialog.textContent).toContain('1 repeated');
+  expect(dialog.textContent).toContain('1 unavailable');
+  const move = (value: string) => {
+    const select = dialog.querySelector('select')!;
+    select.focus();
+    select.value = value;
+    select.dispatchEvent(new Event('change'));
+  };
+  move('new');
+  expect(dialog.querySelectorAll('#playlist-groups section')).toHaveLength(2);
+  move('skip');
+  dialog.querySelector<HTMLButtonElement>('#playlist-save')!.click();
+  await vi.waitFor(() => expect(dialog.textContent).toContain('Imported'));
+  expect(cloud.importSongs).toHaveBeenCalledWith('user', [expect.objectContaining({ id: 'saved', existing: true })]);
+  importer.dismiss();
+});
+
+it('prevents stale preview writes and cancels pending imports', async () => {
+  const { importer, cloud, songs, dialog } = setup();
+  importer.open(link);
+  await vi.waitFor(() => expect(dialog.querySelectorAll('.playlist-track')).toHaveLength(2));
+  songs.set('saved', { ...song, notes: 'changed' });
+  dialog.querySelector<HTMLButtonElement>('#playlist-save')!.click();
+  expect(dialog.textContent).toContain('library changed');
+  importer.dismiss();
+  importer.open(link);
+  importer.dismiss();
+  await Promise.resolve();
+  expect(cloud.importSongs).not.toHaveBeenCalled();
+  expect(dialog.open).toBe(false);
+  expect(groups(planPlaylist([], songs)).size).toBe(0);
+});
+
+it('rejects an incomplete paginated response rather than offering a partial preview', async () => {
+  vi.stubGlobal('fetch', vi.fn()
+    .mockResolvedValueOnce({ ok: true, json: async () => ({
+      items: [{ title: 'First', id: id(2) }], nextPageToken: 'more',
+    }) })
+    .mockResolvedValueOnce({ ok: false, status: 403 }));
+  await expect(readPlaylist(list, document.body, new AbortController().signal, vi.fn(), tokens)).rejects.toThrow('403');
+});
+
+it('does not save while the library is cached, and can retry when it is synchronized', async () => {
+  const { cloud, songs, dialog } = setup();
+  let cached = true;
+  const importer = bindPlaylist(() => ({ uid: 'user', cloud, songs, cached }));
+  importer.open(link);
+  await vi.waitFor(() => expect(dialog.querySelectorAll('.playlist-track')).toHaveLength(2));
+  const save = dialog.querySelector<HTMLButtonElement>('#playlist-save')!;
+  save.click();
+  expect(cloud.importSongs).not.toHaveBeenCalled();
+  expect(dialog.textContent).toContain('Wait for library sync');
+  cached = false;
+  save.click();
+  await vi.waitFor(() => expect(dialog.textContent).toContain('Imported'));
+  expect(cloud.importSongs).toHaveBeenCalledOnce();
+  importer.dismiss();
+});
+
+it('does not contact the Worker or fall back to the player when App Check fails', async () => {
+  const { cloud, request, dialog, importer } = setup();
+  cloud.playlistTokens = vi.fn(async () => { throw new Error('Verification failed'); });
+  importer.open(link);
+  await vi.waitFor(() => expect(dialog.textContent).toContain('could not verify'));
+  expect(cloud.playlistTokens).toHaveBeenCalledWith('user');
+  expect(request).not.toHaveBeenCalled();
+  expect(cloud.importSongs).not.toHaveBeenCalled();
+  importer.dismiss();
+});
+
+it('cancels the Worker request when the dialog closes while waiting for credentials', async () => {
+  const { cloud, request, importer } = setup();
+  cloud.playlistTokens = tokens;
+  importer.open(link);
+  importer.dismiss();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(request).not.toHaveBeenCalled();
+});
+
+it.each([[401, 'verify'], [429, 'limit'], [503, 'unavailable']] as const)(
+  'reports Worker status %i without exposing internal errors', async (status, message) => {
+    const { cloud, dialog, importer } = setup();
+    cloud.playlistTokens = tokens;
+    vi.stubGlobal('fetch', vi.fn(async () => ({ status, ok: false })));
+    importer.open(link);
+    await vi.waitFor(() => expect(dialog.textContent).toContain(message));
+    expect(cloud.importSongs).not.toHaveBeenCalled();
+    importer.dismiss();
+  });

@@ -1,0 +1,17 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "metronome-playlists",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-06-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "vars": {
+    "FIREBASE_PROJECT_ID": "metronome-bd228",
+    "FIREBASE_APP_ID": "1:231944178023:web:99b82a0c5f1f269ab247c2",
+    "ALLOWED_ORIGINS": "https://mackushev.github.io,http://localhost:5173"
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "QUOTA", "class_name": "PlaylistQuota" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PlaylistQuota"] }]
+}

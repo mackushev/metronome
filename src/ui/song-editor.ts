@@ -1,7 +1,8 @@
-import { categories, parseSong, videoUrl, youtubeId, type Song, type Video } from '../songs/model';
+import { categories, parseSong, playlistId, videoUrl, youtubeId, type Song, type Video } from '../songs/model';
 import { fetchVideoDetails, videoDetails } from '../songs/metadata';
 
 export function bindSongEditor(actions: {
+  playlist?(url: string): void;
   save(song: Song): void;
   cancel(): void;
   remove(): void;
@@ -72,9 +73,19 @@ export function bindSongEditor(actions: {
     row.classList.toggle('has-video', !!video);
     let lastId = video?.id ?? null;
 
+    const playlist = row.querySelector<HTMLButtonElement>('.video-playlist')!;
+    playlist.onclick = () => actions.playlist?.(url.value);
+    url.addEventListener('paste', event => {
+      const link = event.clipboardData?.getData('text/plain')?.trim();
+      if (link && actions.playlist && playlistId(link) && !youtubeId(link)) {
+        event.preventDefault();
+        actions.playlist(link);
+      }
+    });
     url.oninput = async () => {
       url.setCustomValidity('');
       const id = youtubeId(url.value);
+      playlist.hidden = !playlistId(url.value);
       row.classList.toggle('has-video', !!id);
       add.hidden = !id || !!videos.querySelector('.video-row:not(.has-video)');
       if (!id && url.value.trim()) url.setCustomValidity('Paste a YouTube video link.');

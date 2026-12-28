@@ -1,0 +1,83 @@
+import { identity, type Project } from './auth.ts';
+
+export interface Config extends Project {
+  ALLOWED_ORIGINS: string;
+  YOUTUBE_API_KEY?: string;
+}
+
+type Reserve = (uid: string, first: boolean) => Promise<boolean>;
+interface Item {
+  status?: { privacyStatus?: string };
+  snippet?: { title?: string; videoOwnerChannelTitle?: string; resourceId?: { videoId?: string } };
+}
+
+export async function handle(request: Request, env: Config, reserve: Reserve, verify = identity) {
+  const url = new URL(request.url);
+  const headers = new Headers({ 'Cache-Control': 'no-store', Vary: 'Origin' });
+  const reply = (status: number, data: object) => Response.json(data, { status, headers });
+  if (url.pathname !== '/v1/playlist') return reply(404, { error: 'not-found' });
+  const origin = request.headers.get('Origin');
+  if (!origin || !env.ALLOWED_ORIGINS.split(',').includes(origin)) return reply(403, { error: 'origin' });
+  headers.set('Access-Control-Allow-Origin', origin);
+  if (request.method === 'OPTIONS') {
+    headers.set('Access-Control-Allow-Methods', 'POST');
+    headers.set('Access-Control-Allow-Headers', 'Authorization, X-Firebase-AppCheck, Content-Type');
+    headers.set('Access-Control-Max-Age', '600');
+    return new Response(null, { status: 204, headers });
+  }
+  if (request.method !== 'POST') return reply(405, { error: 'method' });
+  const token = request.headers.get('Authorization')?.match(/^Bearer (\S+)$/)?.[1];
+  const app = request.headers.get('X-Firebase-AppCheck');
+  if (!token || !app) return reply(401, { error: 'credentials' });
+  if (request.headers.get('Content-Type')?.split(';')[0] !== 'application/json' ||
+      Number(request.headers.get('Content-Length')) > 4096 || !request.body) return reply(400, { error: 'invalid-request' });
+  let input: { list?: unknown; pageToken?: unknown };
+  try {
+    const reader = request.body.getReader();
+    const decoder = new TextDecoder();
+    let size = 0;
+    let text = '';
+    while (true) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      size += chunk.value.byteLength;
+      if (size > 4096) {
+        void reader.cancel();
+        return reply(413, { error: 'invalid-request' });
+      }
+      text += decoder.decode(chunk.value, { stream: true });
+    }
+    input = JSON.parse(text + decoder.decode());
+  } catch { return reply(400, { error: 'invalid-request' }); }
+  const list = input?.list;
+  const page = input?.pageToken ?? '';
+  if (typeof list !== 'string' || !/^[a-zA-Z0-9_-]{2,128}$/.test(list) ||
+      typeof page !== 'string' || page.length > 2048) return reply(400, { error: 'invalid-playlist' });
+  let uid: string;
+  try { uid = await verify(token, app, env); }
+  catch { return reply(401, { error: 'credentials' }); }
+  if (!env.YOUTUBE_API_KEY) return reply(503, { error: 'not-configured' });
+  try {
+    if (!await reserve(uid, !page)) return reply(429, { error: 'daily-limit' });
+  } catch { return reply(503, { error: 'quota-unavailable' }); }
+  const upstream = new URL('https://www.googleapis.com/youtube/v3/playlistItems');
+  upstream.search = new URLSearchParams({
+    playlistId: list, part: 'snippet,status', maxResults: '50',
+    fields: 'nextPageToken,items(status/privacyStatus,snippet(title,videoOwnerChannelTitle,resourceId/videoId))',
+  }).toString();
+  if (page) upstream.searchParams.set('pageToken', page);
+  try {
+    const response = await fetch(upstream, {
+      headers: { 'X-Goog-Api-Key': env.YOUTUBE_API_KEY }, redirect: 'error', signal: AbortSignal.timeout(15000),
+    });
+    if (!response.ok) {
+      const status = [400, 403, 404, 429].includes(response.status) ? response.status : 502;
+      return reply(status, { error: 'youtube' });
+    }
+    const result = await response.json<{ items: Item[]; nextPageToken?: string }>();
+    if (!Array.isArray(result.items)) throw new Error('Invalid playlist');
+    const items = result.items.map(({ status, snippet }) => status?.privacyStatus === 'private'
+      ? null : { title: snippet?.title, id: snippet?.resourceId?.videoId, channel: snippet?.videoOwnerChannelTitle });
+    return reply(200, { items, nextPageToken: result.nextPageToken });
+  } catch { return reply(502, { error: 'youtube' }); }
+}

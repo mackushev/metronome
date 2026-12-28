@@ -38,6 +38,20 @@ it.skipIf(!process.env.METRONOME_EMULATOR_PORT)('syncs private songs through the
     for (const patch of [{ bpm: 301 }, { unit: 5 }, { primary: 1 }, { extra: 'unexpected' }]) {
       await expect(desktop.save(uid, id, { ...song, ...patch })).rejects.toMatchObject(denied);
     }
+    const imported = { ...updated, notes: 'stale', bpm: 140, videos: [
+      ...updated.videos, { ...updated.videos[0], id: 'example0003' },
+    ] };
+    const newId = 'c'.repeat(32);
+    await phone.save(uid, id, { ...updated, notes: 'current' });
+    await desktop.importSongs(uid, [
+      { id, existing: true, song: imported },
+      { id: newId, existing: false, song: updated },
+    ]);
+    await desktop.importSongs(uid, [{ id, existing: true, song: imported }]);
+    await vi.waitFor(() => expect(copy.get(id)).toEqual({ ...updated, notes: 'current', videos: imported.videos }));
+    expect(copy.get(newId)).toEqual(updated);
+    await desktop.remove(uid, newId);
+    await expect(desktop.importSongs(uid, [{ id: newId, existing: true, song: updated }])).rejects.toThrow();
     await desktop.remove(uid, id);
     await vi.waitFor(() => expect(copy.size).toBe(0));
     expect(error).not.toHaveBeenCalled();

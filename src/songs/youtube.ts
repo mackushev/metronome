@@ -1,6 +1,8 @@
 import { videoUrl } from './model';
 
 interface Player {
+  getPlaylist?(): string[];
+  cuePlaylist?(options: { listType: 'playlist'; list: string }): void;
   destroy(): void;
   pauseVideo(): void;
   getPlaybackRate(): number;
@@ -9,8 +11,8 @@ interface Player {
 }
 interface Api {
   Player: new (target: HTMLElement, options: {
-    videoId: string;
-    playerVars: { origin: string; playsinline: number };
+    videoId?: string;
+    playerVars: { origin: string; playsinline: number; listType?: 'playlist'; list?: string; autoplay?: 0 };
     events: {
       onReady(): void;
       onPlaybackRateChange(): void;
@@ -51,12 +53,24 @@ function loadApi() {
 
 export function bindPlayer(onPlay: () => void) {
   const screen = document.getElementById('song-screen')!;
-  const speed = document.querySelector<HTMLSelectElement>('#song-speed')!;
+  const speed = document.querySelector<HTMLInputElement>('#song-speed')!;
+  const value = document.querySelector<HTMLOutputElement>('#song-speed-value')!;
+  const reset = document.querySelector<HTMLButtonElement>('#song-speed-reset')!;
+  const note = document.getElementById('song-speed-note')!;
   const external = document.querySelector<HTMLAnchorElement>('#song-external')!;
   let player: Player | undefined;
   let generation = 0;
   let timeout: number;
   let ready = false;
+  let rateTimer: number;
+  let requested: number | undefined;
+
+  function displaySpeed(percent: number) {
+    speed.value = String(percent);
+    value.value = percent + '%';
+    speed.setAttribute('aria-valuetext', value.value);
+    reset.disabled = !ready || percent === 100;
+  }
 
   function clear() {
     generation++;
@@ -65,26 +79,40 @@ export function bindPlayer(onPlay: () => void) {
     player?.destroy();
     player = undefined;
     screen.replaceChildren();
-    speed.replaceChildren(new Option('1×', '1'));
+    window.clearTimeout(rateTimer);
+    requested = undefined;
+    displaySpeed(100);
+    note.textContent = '';
     speed.disabled = true;
     external.removeAttribute('href');
   }
 
-  function rates() {
+  function syncSpeed(settled = false) {
     if (!player || !ready) return;
-    const actual = player.getPlaybackRate();
-    const available = player.getAvailablePlaybackRates();
-    if (!available.includes(actual)) available.push(actual);
-    speed.replaceChildren(...available.map(rate => new Option(rate + '×', String(rate))));
-    speed.value = String(actual);
-    speed.disabled = available.length <= 1;
+    const actual = Math.round(player.getPlaybackRate() * 100);
+    speed.disabled = player.getAvailablePlaybackRates().length <= 1 && actual === 100;
+    // A reply for an earlier position can arrive while dragging the slider.
+    if (!settled && requested !== undefined && requested !== actual) return;
+    window.clearTimeout(rateTimer);
+    displaySpeed(actual);
+    note.textContent = requested !== undefined && requested !== actual
+      ? `YouTube couldn't set ${requested}%. Playing at ${actual}%.`
+      : speed.disabled ? 'Speed control is unavailable for this video.' : '';
+    requested = undefined;
   }
-  speed.onchange = () => {
+
+  function setSpeed(percent: number) {
     if (!ready || !player) return;
-    player.setPlaybackRate(Number(speed.value));
-    // YouTube can reject a request. Only show the rate reported by the player.
-    speed.value = String(player.getPlaybackRate());
-  };
+    requested = percent;
+    displaySpeed(percent);
+    note.textContent = '';
+    window.clearTimeout(rateTimer);
+    // YouTube may round to the current speed without emitting a change event.
+    rateTimer = window.setTimeout(() => syncSpeed(true), 800);
+    player.setPlaybackRate(percent / 100);
+  }
+  speed.oninput = () => setSpeed(speed.valueAsNumber);
+  reset.onclick = () => setSpeed(100);
 
   async function show(id: string) {
     clear();
@@ -115,14 +143,14 @@ export function bindPlayer(onPlay: () => void) {
             if (current !== generation) return;
             window.clearTimeout(timeout);
             ready = true;
-            rates();
+            syncSpeed();
           },
           onPlaybackRateChange() {
-            if (current === generation) rates();
+            if (current === generation) syncSpeed();
           },
           onStateChange({ data }) {
             if (current !== generation || data !== 1) return;
-            rates();
+            syncSpeed();
             onPlay();
           },
           onError({ data }) {
@@ -133,4 +161,49 @@ export function bindPlayer(onPlay: () => void) {
     } catch { fail(unavailable); }
   }
   return { show, clear, pause() { if (ready) player?.pauseVideo(); } };
+}
+
+// Use the official playlist embed with autoplay off, then release the iframe
+// as soon as the queue has loaded. Only video IDs go to the metadata reader.
+export async function playlistQueue(list: string, screen: HTMLElement, signal: AbortSignal) {
+  const api = await loadApi();
+  signal.throwIfAborted();
+  const mount = document.createElement('div');
+  screen.replaceChildren(mount);
+  screen.hidden = false;
+  let player: Player | undefined;
+  let timer: number | undefined;
+  let interval: number | undefined;
+  let abort: (() => void) | undefined;
+  try {
+    return await new Promise<string[]>((resolve, reject) => {
+      abort = () => reject(signal.reason);
+      signal.addEventListener('abort', abort);
+      const fail = () => reject(new Error('YouTube could not open this playlist. Use a public or unlisted playlist with available videos.'));
+      timer = window.setTimeout(fail, 18000);
+      function read() {
+        const ids = player?.getPlaylist?.();
+        if (ids?.length) resolve([...ids]);
+        return !!ids?.length;
+      }
+      player = new api.Player(mount, {
+        playerVars: { origin: location.origin, playsinline: 1, listType: 'playlist', list, autoplay: 0 },
+        events: {
+          onReady() {
+            if (!read()) player?.cuePlaylist?.({ listType: 'playlist', list });
+          },
+          onStateChange() { read(); },
+          onPlaybackRateChange() {},
+          onError() { read(); fail(); },
+        },
+      });
+      interval = window.setInterval(read, 300);
+    });
+  } finally {
+    window.clearTimeout(timer);
+    window.clearInterval(interval);
+    if (abort) signal.removeEventListener('abort', abort);
+    player?.destroy();
+    if (!screen.children.length) screen.hidden = true;
+  }
 }

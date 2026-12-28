@@ -23,3 +23,10 @@ dist-ssr
 *.sln
 *.sw?
 core
+
+# Cloudflare local bindings, generated files and environment overrides
+.wrangler/
+.dev.vars*
+.env
+.env.*
+!.env.example
