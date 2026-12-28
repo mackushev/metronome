@@ -185,7 +185,8 @@ it('captures A and B, repeats at B, pauses and resets without stopping playback'
 
 it('seeks to tenths, accumulates rapid steps, and bounds the requested position', async () => {
   const video = await setup();
-  const seek = document.getElementById('song-seek') as HTMLInputElement;
+  expect(document.querySelectorAll('#song-media input[type=range]')).toHaveLength(1);
+  expect(document.querySelector('#song-media input[type=range]')).toBe(video.slider);
   video.state(2);
   step(-1);
   expect(video.seekTo).toHaveBeenLastCalledWith(0, true);
@@ -193,10 +194,8 @@ it('seeks to tenths, accumulates rapid steps, and bounds the requested position'
   step(0.1);
   step(0.1);
   expect(video.seekTo).toHaveBeenLastCalledWith(1.2, true);
-  seek.value = '179.6';
-  seek.dispatchEvent(new Event('input'));
-  expect(button('song-time').textContent).toBe('2:59.6');
-  seek.dispatchEvent(new Event('change'));
+  video.position(179.5);
+  step(0.1);
   expect(video.seekTo).toHaveBeenLastCalledWith(179.6, true);
   step(1);
   expect(video.seekTo).toHaveBeenLastCalledWith(180, true);
@@ -231,11 +230,12 @@ it('updates duration on playback and clears unfinished loops when changing versi
   const video = await setup();
   video.duration(0);
   video.state(5);
-  expect(button('song-seek').disabled).toBe(true);
   click('loop-mark');
   video.duration(245.2);
   video.state(1);
-  expect(button('song-duration').textContent).toBe('4:05.2');
+  video.position(245);
+  step(1);
+  expect(video.seekTo).toHaveBeenLastCalledWith(245.2, true);
   await video.player.show('example0002');
   expect(button('loop-mark').disabled).toBe(true);
   expect(button('loop-status').textContent).toBe('');
@@ -320,4 +320,115 @@ it('keeps saved bounds per video and account but never auto-activates on reopeni
   await video.open('example0001');
   expect(clips()).toHaveLength(0);
   video.player.clear();
+});
+
+it('colors the slider and percentage by the confirmed direction and amount of speed change', async () => {
+  const video = await setup();
+  const bar = video.slider.parentElement!;
+  const amount = () => bar.style.getPropertyValue('--speed-change');
+  expect(bar.dataset.speed).toBe('normal');
+  video.slide(85);
+  expect(bar.dataset.speed).toBe('slow');
+  expect(amount()).toBe('50%');
+  video.confirm(0.7);
+  vi.advanceTimersByTime(900);
+  expect(amount()).toBe('100%');
+  expect(video.output.value).toBe('70%');
+  video.confirm(1.05);
+  expect(bar.dataset.speed).toBe('fast');
+  expect(amount()).toBe('50%');
+  video.confirm(1);
+  expect(bar.dataset.speed).toBe('normal');
+  expect(amount()).toBe('0%');
+  video.player.clear();
+});
+
+it('keeps the active loop when closing the position panel and dismisses it on video switches', async () => {
+  const video = await setup();
+  const panel = document.getElementById('song-tools')!;
+  const toggle = button('song-tools-toggle');
+  expect(panel.hidden).toBe(true);
+  expect(panel.contains(button('song-play')) && panel.contains(button('loop-list'))).toBe(true);
+  toggle.click();
+  expect(panel.hidden).toBe(false);
+  expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  click('loop-mark');
+  video.position(5);
+  click('loop-mark');
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  expect(panel.hidden).toBe(true);
+  expect(document.activeElement).toBe(toggle);
+  expect(selected()).toHaveLength(1);
+  toggle.click();
+  click('song-tools-close');
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  toggle.click();
+  document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+  expect(panel.hidden).toBe(true);
+  toggle.click();
+  await video.open('example0002');
+  expect(panel.hidden).toBe(true);
+  video.player.clear();
+});
+
+it('reserves the measured header, gap and speed controls when the title wraps', async () => {
+  const video = await setup();
+  const screen = document.getElementById('song-screen')!;
+  const bar = video.slider.parentElement!;
+  let top = 170;
+  screen.getBoundingClientRect = () => new DOMRect(0, top, 1024, 500);
+  bar.getBoundingClientRect = () => new DOMRect(0, top + 508, 880, 42);
+  window.dispatchEvent(new Event('resize'));
+  expect(screen.style.getPropertyValue('--video-reserved')).toBe('232px');
+  top += 30;
+  window.dispatchEvent(new Event('resize'));
+  expect(screen.style.getPropertyValue('--video-reserved')).toBe('262px');
+  screen.scrollIntoView = vi.fn();
+  top = window.innerHeight - 200;
+  window.dispatchEvent(new Event('resize'));
+  expect(screen.scrollIntoView).toHaveBeenCalledWith({ block: 'start' });
+  video.player.clear();
+});
+
+it('drags the tools by their title, clamps to the window and restores the anchor with Home', async () => {
+  const video = await setup();
+  const panel = document.getElementById('song-tools')!;
+  const handle = document.getElementById('song-tools-title')!;
+  const documentWidth = vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(1000);
+  panel.getBoundingClientRect = () => new DOMRect(parseFloat(panel.style.left) || 450,
+    parseFloat(panel.style.top) || 220, 460, 200);
+  const pointer = (type: string, x: number, y: number, id = 1) =>
+    handle.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: x, clientY: y, pointerId: id, button: 0 }));
+  try {
+    click('song-tools-toggle');
+    pointer('pointerdown', 470, 230);
+    pointer('pointermove', 150, 100, 2);
+    expect(panel.style.left).toBe('');
+    pointer('pointermove', 150, 100);
+    expect([panel.style.left, panel.style.top]).toEqual(['130px', '90px']);
+    pointer('pointermove', -50, 10000);
+    expect([panel.style.left, panel.style.top]).toEqual(['8px', (window.innerHeight - 208) + 'px']);
+    pointer('pointerup', -50, 10000);
+    expect(panel.classList.contains('dragging')).toBe(false);
+    pointer('pointermove', 600, 200);
+    expect(panel.style.left).toBe('8px');
+    pointer('pointerdown', 20, 600);
+    pointer('pointermove', 1200, -100);
+    pointer('pointercancel', 1200, -100);
+    expect([panel.style.left, panel.style.top]).toEqual(['532px', '8px']);
+    click('song-tools-close');
+    documentWidth.mockReturnValue(700);
+    click('song-tools-toggle');
+    expect(panel.style.left).toBe('232px');
+    handle.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
+    expect(panel.style.left).toBe('216px');
+    handle.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home' }));
+    expect(panel.classList.contains('moved')).toBe(false);
+    expect([panel.style.left, panel.style.top]).toEqual(['', '']);
+    expect(video.playVideo).not.toHaveBeenCalled();
+    expect(video.pauseVideo).not.toHaveBeenCalled();
+  } finally {
+    documentWidth.mockRestore();
+    video.player.clear();
+  }
 });

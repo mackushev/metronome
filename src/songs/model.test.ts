@@ -5,12 +5,26 @@ const song: Song = { title: 'Test', artist: '', notes: '', bpm: 99, beats: 7, un
 const id = 'aB-cD_12345';
 
 describe('song cards', () => {
-  it('accepts only direct Groove Scribe links, preserving their encoded query', () => {
+  it('accepts short Groove Scribe shares on songs and loops and preserves the case of the ID', () => {
+    const key = newPracticeId();
+    const url = 'https://gscribe.com/share/AbCd0123xYZ9876Test';
+    expect(grooveUrl(url)).toBe(url);
+    expect(grooveUrl('www.gscribe.com/share/AbCd0123xYZ9876Test/?utm_source=test')).toBe(url);
+    const loop = { video: id, a: 1, b: 3, groove: url };
+    const card = { ...song, grooves: { [key]: url }, loops: { [key]: loop } };
+    expect(parseSong(card)).toEqual(card);
+    for (const bad of ['gscribe.com/share/', 'gscribe.com/other/test', 'gscribe.com/share/a/b',
+      'gscribe.com.evil.example/share/test', 'https://user@gscribe.com/share/test', 'gscribe.com/share/a%2Fb']) {
+      expect(grooveUrl(bad)).toBeNull();
+    }
+  });
+
+  it('preserves the encoded query of direct Groove Scribe links', () => {
     const query = '?Title=Practice+one&TimeSig=4%2F4&Tempo=90';
     const groove = 'https://www.mikeslessons.com/groove/' + query;
     expect(grooveUrl('mikeslessons.com/groove' + query)).toBe(groove);
     const key = newPracticeId();
-    const loop = { video: id, a: 1.1, b: 1.3, groove };
+    const loop = { video: id, a: 1.1, b: 1.3, name: 'Chorus', groove };
     expect(parseSong({ ...song, grooves: { [key]: groove }, loops: { [key]: loop } })).toBeTruthy();
     for (const bad of ['javascript:alert(1)', 'https://mikeslessons.com.evil.example/groove/',
       'https://user@mikeslessons.com/groove/', 'https://mikeslessons.com/other', 'ftp://mikeslessons.com/groove/']) {
@@ -18,7 +32,8 @@ describe('song cards', () => {
       expect(parseSong({ ...song, grooves: { [key]: bad } })).toBeNull();
       expect(parseSong({ ...song, loops: { [key]: { ...loop, groove: bad } } })).toBeNull();
     }
-    for (const patch of [{ a: -1 }, { b: 1.2 }, { b: Infinity }, { video: 'invalid' }]) {
+    for (const patch of [{ a: -1 }, { b: 1.2 }, { b: Infinity }, { video: 'invalid' },
+      { name: 7 }, { name: 'x'.repeat(81) }]) {
       expect(parseSong({ ...song, loops: { [key]: { ...loop, ...patch } } })).toBeNull();
     }
     expect(parseSong({ ...song, loops: { 'key.with.dots': loop } })).toBeNull();

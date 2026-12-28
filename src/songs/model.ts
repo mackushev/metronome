@@ -10,6 +10,7 @@ export interface SongLoop {
   video: string;
   a: number;
   b: number;
+  name?: string;
   groove?: string;
 }
 export interface PracticePatch {
@@ -65,8 +66,13 @@ export function grooveUrl(input: string): string | null {
   try {
     const text = input.trim();
     const url = new URL(text.includes('://') ? text : 'https://' + text);
-    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.port ||
-        !/^(www\.)?mikeslessons\.com$/.test(url.hostname) || !/^\/groove\/?$/.test(url.pathname)) return null;
+    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.port) return null;
+    const host = url.hostname.replace(/^www\./, '');
+    if (host === 'gscribe.com') {
+      const share = url.pathname.match(/^\/share\/([A-Za-z0-9_-]{1,256})\/?$/);
+      return share ? 'https://gscribe.com/share/' + share[1] : null;
+    }
+    if (host !== 'mikeslessons.com' || !/^\/groove\/?$/.test(url.pathname)) return null;
     // Keep the original query intact. Groove Scribe encodes the score in it.
     url.protocol = 'https:';
     url.hostname = 'www.mikeslessons.com';
@@ -129,6 +135,7 @@ export function parseSong(raw: unknown): Song | null {
   if (!Object.values(song.loops ?? {}).every(loop => loop && typeof loop.video === 'string' &&
       videoId.test(loop.video) && Number.isFinite(loop.a) && loop.a >= 0 && Number.isFinite(loop.b) &&
       Math.round(loop.b * 10) - Math.round(loop.a * 10) >= 2 &&
+      (loop.name === undefined || (typeof loop.name === 'string' && loop.name.length <= 80)) &&
       (loop.groove === undefined || (typeof loop.groove === 'string' && grooveUrl(loop.groove))))) return null;
   return song;
 }

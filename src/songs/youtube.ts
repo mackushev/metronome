@@ -1,4 +1,5 @@
 import type { LoopActions } from './loops';
+import { bindPlayerLayout } from './player-layout';
 import { bindTransport, type VideoTransport } from './transport';
 
 interface Player extends VideoTransport {
@@ -60,6 +61,7 @@ export function bindPlayer(onPlay: () => void, actions: LoopActions) {
   const slower = document.querySelector<HTMLButtonElement>('#song-slower')!;
   const faster = document.querySelector<HTMLButtonElement>('#song-faster')!;
   const transport = bindTransport(actions);
+  const layout = bindPlayerLayout(screen);
   let player: Player | undefined;
   let generation = 0;
   let timeout: number;
@@ -68,6 +70,7 @@ export function bindPlayer(onPlay: () => void, actions: LoopActions) {
   let requested: number | undefined;
 
   function displaySpeed(percent: number) {
+    layout.colorSpeed(percent);
     speed.value = String(percent);
     value.value = percent + '%';
     speed.setAttribute('aria-valuetext', value.value);
@@ -77,6 +80,7 @@ export function bindPlayer(onPlay: () => void, actions: LoopActions) {
   }
 
   function clear() {
+    layout.close();
     generation++;
     window.clearTimeout(timeout);
     ready = false;
@@ -124,6 +128,7 @@ export function bindPlayer(onPlay: () => void, actions: LoopActions) {
     clear();
     const current = generation;
     screen.textContent = 'Loading YouTube…';
+    layout.fit();
     function fail(message: string) {
       if (current !== generation) return;
       clear();

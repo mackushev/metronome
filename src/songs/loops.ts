@@ -1,6 +1,6 @@
 import { newPracticeId, type SongLoop } from './model';
 
-export function clock(seconds: number) {
+function clock(seconds: number) {
   const ticks = Math.round(seconds * 10);
   return Math.floor(ticks / 600) + ':' + String(Math.floor(ticks / 10) % 60).padStart(2, '0') + '.' + ticks % 10;
 }
@@ -11,7 +11,7 @@ interface Loop extends SongLoop { id: string }
 export interface LoopActions {
   read(): Record<string, SongLoop>;
   save(id: string, value: SongLoop | null): void;
-  edit(url: string | undefined, change: (url: string | null) => void): void;
+  edit(loop: SongLoop, change: (name: string, url: string | null) => void, focusLink: boolean): void;
   open(url: string): void;
 }
 
@@ -47,6 +47,7 @@ export function bindLoops(transport: {
     loops = items.map(([id, value]) => {
       const loop = previous.get(id);
       if (!loop) return { ...value, id };
+      delete loop.name;
       delete loop.groove;
       Object.assign(loop, value, { id });
       return loop;
@@ -74,14 +75,17 @@ export function bindLoops(transport: {
     const edit = document.createElement('button');
     choose.type = remove.type = groove.type = edit.type = 'button';
     edit.textContent = '✎';
-    edit.onclick = () => actions.edit(loop.groove, url => {
+    const editLoop = (focusLink: boolean) => actions.edit(loop, (name, url) => {
       if (!loops.includes(loop)) return;
+      if (name) loop.name = name;
+      else delete loop.name;
       if (url) loop.groove = url;
       else delete loop.groove;
       save(loop);
       render();
-    });
-    groove.onclick = () => loop.groove ? actions.open(loop.groove) : edit.click();
+    }, focusLink);
+    edit.onclick = () => editLoop(false);
+    groove.onclick = () => loop.groove ? actions.open(loop.groove) : editLoop(true);
     choose.onclick = () => select(active === loop ? undefined : loop);
     remove.textContent = '×';
     remove.onclick = () => {
@@ -109,17 +113,22 @@ export function bindLoops(transport: {
       const [choose, groove, edit, remove] = row.querySelectorAll('button');
       const label = clock(loop.a) + ' – ' + clock(loop.b);
       choose.textContent = (active === loop ? '↻ ' : '') + label;
+      if (loop.name) {
+        const name = document.createElement('strong');
+        name.textContent = loop.name;
+        choose.prepend(name);
+      }
       choose.setAttribute('aria-pressed', String(active === loop));
       groove.textContent = loop.groove ? 'Groove ↗' : '+ Groove';
-      edit.hidden = !loop.groove;
-      edit.setAttribute('aria-label', 'Edit Groove Scribe link for ' + label);
+      edit.title = 'Edit loop name and Groove Scribe link';
+      edit.setAttribute('aria-label', 'Edit loop ' + (loop.name || label));
       remove.setAttribute('aria-label', 'Delete loop ' + label);
     });
     trim.hidden = !active;
     status.textContent = start === undefined ? '' : 'A · ' + clock(start) + ' — Press End loop to repeat from here.';
     if (!active) return;
     const { a, b } = active;
-    status.textContent = 'Looping A–B · ' + tenth(b - a) + 's';
+    status.textContent = 'Looping ' + (active.name || 'A–B') + ' · ' + tenth(b - a) + 's';
     el('loop-a').textContent = clock(a);
     el('loop-b').textContent = clock(b);
     earlierA.disabled = a < 0.1;

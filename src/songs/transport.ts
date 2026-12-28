@@ -1,4 +1,4 @@
-import { bindLoops, clock, tenth, type LoopActions } from './loops';
+import { bindLoops, tenth, type LoopActions } from './loops';
 
 export interface VideoTransport {
   getCurrentTime(): number;
@@ -11,9 +11,6 @@ export interface VideoTransport {
 export function bindTransport(actions: LoopActions) {
   const el = (id: string) => document.getElementById(id)!;
   const button = (id: string) => el(id) as HTMLButtonElement;
-  const seek = el('song-seek') as HTMLInputElement;
-  const time = el('song-time');
-  const length = el('song-duration');
   const play = button('song-play');
   const steps = el('song-steps').querySelectorAll<HTMLButtonElement>('[data-seek]');
   let player: VideoTransport | undefined;
@@ -21,7 +18,6 @@ export function bindTransport(actions: LoopActions) {
   let timer: number | undefined;
   let duration = 0;
   const loops = bindLoops({ position, seekTo, play: () => player?.playVideo() }, actions);
-  let dragging = false;
   let pending: { target: number; from: number; until: number } | undefined;
 
   function position() {
@@ -36,22 +32,11 @@ export function bindTransport(actions: LoopActions) {
     return actual;
   }
 
-  function display(seconds: number) {
-    if (dragging) return;
-    const label = clock(seconds);
-    if (time.textContent !== label) {
-      time.textContent = label;
-      seek.setAttribute('aria-valuetext', label);
-    }
-    seek.value = String(tenth(seconds));
-  }
-
   function seekTo(seconds: number) {
     if (!player) return;
     const target = Math.min(duration || Infinity, Math.max(0, seconds));
     pending = { target, from: player.getCurrentTime(), until: performance.now() + 700 };
     player.seekTo(target, true);
-    display(target);
   }
 
   function jump(seconds: number) {
@@ -64,16 +49,10 @@ export function bindTransport(actions: LoopActions) {
     const total = player?.getDuration() || 0;
     if (duration !== total) {
       duration = total;
-      seek.max = String(duration);
-      seek.disabled = !duration;
-      length.textContent = duration ? clock(duration) : '–:––';
       loops.setDuration(duration);
     }
-    if (dragging) return;
-    const now = position();
     const loop = loops.active;
-    if (playing && loop && now >= loop.b) seekTo(loop.a);
-    else display(now);
+    if (playing && loop && position() >= loop.b) seekTo(loop.a);
   }
 
   function state(code: number) {
@@ -103,24 +82,13 @@ export function bindTransport(actions: LoopActions) {
   }
 
   play.onclick = toggle;
-  seek.oninput = () => {
-    dragging = true;
-    time.textContent = clock(seek.valueAsNumber);
-    seek.setAttribute('aria-valuetext', time.textContent);
-  };
-  seek.onchange = () => { dragging = false; jump(seek.valueAsNumber); };
-  seek.onpointercancel = seek.onblur = () => { dragging = false; tick(); };
   for (const step of steps) step.onclick = () => jump(position() + Number(step.dataset.seek));
 
   function attach(video?: VideoTransport, videoId?: string) {
     player = video;
     loops.attach(videoId);
     pending = undefined;
-    dragging = false;
-    seek.disabled = true;
     duration = 0;
-    seek.max = '0';
-    length.textContent = '–:––';
     play.disabled = !video;
     for (const step of steps) step.disabled = !video;
     state(-1);

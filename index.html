@@ -213,38 +213,52 @@
                 <button type="button" id="song-faster" aria-label="Increase speed by 5%" disabled>+5%</button>
                 <output id="song-speed-value" for="song-speed">100%</output>
                 <button type="button" id="song-speed-reset" aria-label="Reset speed to 100%" title="Reset speed to 100%" disabled>↺</button>
+                <button type="button" id="song-tools-toggle" aria-label="Position and loops" title="Position and loops"
+                  aria-expanded="false" aria-haspopup="dialog" aria-controls="song-tools">
+                  <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+                  </svg>
+                </button>
+                <div id="song-tools" role="dialog" aria-labelledby="song-tools-title" hidden>
+                  <div class="song-bar">
+                    <strong id="song-tools-title" tabindex="0" title="Drag or use arrow keys to move · Home to reset">
+                      <svg viewBox="0 0 12 20" width="12" height="20" fill="currentColor" aria-hidden="true">
+                        <circle cx="3" cy="4" r="1.5"/><circle cx="9" cy="4" r="1.5"/>
+                        <circle cx="3" cy="10" r="1.5"/><circle cx="9" cy="10" r="1.5"/>
+                        <circle cx="3" cy="16" r="1.5"/><circle cx="9" cy="16" r="1.5"/>
+                      </svg>
+                      Position &amp; loops
+                    </strong>
+                    <button id="song-tools-close" type="button" aria-label="Close playback controls">✕</button>
+                  </div>
+                  <div id="song-steps" role="group" aria-label="Playback position">
+                    <button type="button" data-seek="-1" disabled>−1s</button>
+                    <button type="button" data-seek="-0.1" disabled>−0.1s</button>
+                    <button type="button" id="song-play" aria-label="Play video" disabled>▶</button>
+                    <button type="button" data-seek="0.1" disabled>+0.1s</button>
+                    <button type="button" data-seek="1" disabled>+1s</button>
+                  </div>
+                  <div id="song-loop" role="group" aria-label="Repeat a section">
+                    <button type="button" id="loop-mark" class="song-primary" disabled>Start loop</button>
+                    <button type="button" id="loop-full" aria-pressed="true" disabled>Full song</button>
+                  </div>
+                  <small id="loop-status" role="status"></small>
+                  <div id="loop-trim" hidden>
+                    <div role="group" aria-label="Adjust loop start by 0.1 seconds">
+                      <button type="button" id="loop-a-minus" aria-label="Start 0.1 seconds earlier">−</button>
+                      <span>A <span id="loop-a"></span></span>
+                      <button type="button" id="loop-a-plus" aria-label="Start 0.1 seconds later">+</button>
+                    </div>
+                    <div role="group" aria-label="Adjust loop end by 0.1 seconds">
+                      <button type="button" id="loop-b-minus" aria-label="End 0.1 seconds earlier">−</button>
+                      <span>B <span id="loop-b"></span></span>
+                      <button type="button" id="loop-b-plus" aria-label="End 0.1 seconds later">+</button>
+                    </div>
+                  </div>
+                  <div id="loop-list" role="group" aria-label="Saved loops" hidden></div>
+                </div>
               </div>
               <small id="song-speed-note" role="status"></small>
-              <div id="song-position">
-                <span id="song-time">0:00.0</span>
-                <input id="song-seek" type="range" min="0" max="0" step="0.1" value="0" aria-label="Video position" disabled />
-                <span id="song-duration">–:––</span>
-              </div>
-              <div id="song-steps" role="group" aria-label="Playback position">
-                <button type="button" data-seek="-1" disabled>−1s</button>
-                <button type="button" data-seek="-0.1" disabled>−0.1s</button>
-                <button type="button" id="song-play" aria-label="Play video" disabled>▶</button>
-                <button type="button" data-seek="0.1" disabled>+0.1s</button>
-                <button type="button" data-seek="1" disabled>+1s</button>
-              </div>
-              <div id="song-loop" role="group" aria-label="Repeat a section">
-                <button type="button" id="loop-mark" class="song-primary" disabled>Start loop</button>
-                <button type="button" id="loop-full" aria-pressed="true" disabled>Full song</button>
-              </div>
-              <small id="loop-status" role="status"></small>
-              <div id="loop-trim" hidden>
-                <div role="group" aria-label="Adjust loop start by 0.1 seconds">
-                  <button type="button" id="loop-a-minus" aria-label="Start 0.1 seconds earlier">−</button>
-                  <span>A <span id="loop-a"></span></span>
-                  <button type="button" id="loop-a-plus" aria-label="Start 0.1 seconds later">+</button>
-                </div>
-                <div role="group" aria-label="Adjust loop end by 0.1 seconds">
-                  <button type="button" id="loop-b-minus" aria-label="End 0.1 seconds earlier">−</button>
-                  <span>B <span id="loop-b"></span></span>
-                  <button type="button" id="loop-b-plus" aria-label="End 0.1 seconds later">+</button>
-                </div>
-              </div>
-              <div id="loop-list" role="group" aria-label="Saved loops" hidden></div>
             </div>
             <section id="song-grooves" aria-labelledby="grooves-heading">
               <div class="song-bar">
@@ -260,8 +274,11 @@
           <dialog id="groove-dialog" aria-labelledby="groove-heading">
             <form id="groove-form">
               <h2 id="groove-heading">Groove Scribe</h2>
+              <label id="loop-name-field" hidden>Loop name
+                <input type="text" id="loop-name" maxlength="80" placeholder="Chorus, fill, bridge…" />
+              </label>
               <label><span id="groove-prompt"></span>
-                <textarea id="groove-links" rows="4" placeholder="https://www.mikeslessons.com/groove/…" required spellcheck="false"></textarea>
+                <textarea id="groove-links" rows="4" placeholder="https://gscribe.com/share/… or https://www.mikeslessons.com/groove/…" required spellcheck="false"></textarea>
               </label>
               <div class="song-bar">
                 <button type="button" id="groove-unlink" hidden>Unlink</button>

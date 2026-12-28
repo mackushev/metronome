@@ -237,7 +237,7 @@ export function bindSongs(log: PracticeLog, actions: {
     status.textContent = !uid ? '' : failure ? libraryError(failure) + (retryTimer ? ' Retrying automatically…' : '') + (access ? ' ' + access : '')
       : writing ? 'Waiting for sync…' : !loaded ? 'Loading songs…'
       : changed ? 'Song changed on another device. Reopen it to get the latest version.'
-      : cached ? 'Cached library · Waiting for sync…' : '';
+      : cached && detail.hidden ? 'Cached library · Waiting for sync…' : '';
     el('open-songs').textContent = current ? 'Practice this song →' : 'Back to Songs';
     el('import-playlist').hidden = !editing || !uid || !!failure || !loaded || writing;
     el('song-new').hidden = !editing || !!failure || !loaded;

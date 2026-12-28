@@ -1,4 +1,4 @@
-import { grooveUrl, newPracticeId, type PracticePatch } from '../songs/model';
+import { grooveUrl, newPracticeId, type PracticePatch, type SongLoop } from '../songs/model';
 
 function grooveLabel(url: string, index: number) {
   const params = new URL(url).searchParams;
@@ -11,11 +11,12 @@ export function bindGrooves(save: (patch: PracticePatch) => void, pause: () => v
   const el = (id: string) => document.getElementById(id)!;
   const dialog = el('groove-dialog') as HTMLDialogElement;
   const links = el('groove-links') as HTMLTextAreaElement;
+  const name = el('loop-name') as HTMLInputElement;
   const list = el('groove-list');
   const fallback = el('groove-fallback') as HTMLAnchorElement;
   const unlink = el('groove-unlink');
   let existing = new Set<string>();
-  let change: ((url: string | null) => void) | undefined;
+  let change: ((name: string, url: string | null) => void) | undefined;
 
   function open(input: string) {
     const url = grooveUrl(input);
@@ -35,34 +36,40 @@ export function bindGrooves(save: (patch: PracticePatch) => void, pause: () => v
     popup.location.replace(url);
   }
 
-  function edit(url?: string, callback?: (url: string | null) => void) {
+  function edit(loop?: SongLoop, callback?: typeof change, focusLink = false) {
     change = callback;
-    el('groove-prompt').textContent = change ? 'Link for this loop' : 'Song links · one per line';
-    links.value = url ?? '';
+    el('groove-heading').textContent = loop ? 'Edit loop' : 'Groove Scribe';
+    el('loop-name-field').hidden = !loop;
+    name.value = loop?.name ?? '';
+    el('groove-prompt').textContent = loop ? 'Groove Scribe link (optional)' : 'Song links · one per line';
+    links.required = !loop;
+    links.value = loop?.groove ?? '';
     links.setCustomValidity('');
-    unlink.hidden = !url;
+    unlink.hidden = !loop?.groove;
     dialog.showModal();
-    links.select();
+    const target = loop && !focusLink ? name : links;
+    target.focus();
+    target.select();
   }
 
   el('groove-add').onclick = () => edit();
   el('groove-cancel').onclick = () => dialog.close();
-  unlink.onclick = () => { change?.(null); dialog.close(); };
+  unlink.onclick = () => { change?.(name.value.trim(), null); dialog.close(); };
   links.oninput = () => links.setCustomValidity('');
   el('groove-form').onsubmit = event => {
     event.preventDefault();
     const entries = links.value.split(/\r?\n/).map(line => line.trim()).filter(Boolean).map(grooveUrl);
     const urls = [...new Set(entries.filter((url): url is string => !!url))];
     const added = urls.filter(url => !existing.has(url));
-    const error = !urls.length || entries.includes(null) ? 'Paste a mikeslessons.com/groove/ link on each line.'
-      : change && urls.length !== 1 ? 'Choose one groove for this loop.'
+    const error = (!change && !urls.length) || entries.includes(null) ? 'Use gscribe.com/share/ or mikeslessons.com/groove/ links, one per line.'
+      : change && urls.length > 1 ? 'Choose one groove for this loop.'
       : !change && !added.length ? 'These links are already on this song.' : '';
     if (error) {
       links.setCustomValidity(error);
       links.reportValidity();
       return;
     }
-    if (change) change(urls[0]);
+    if (change) change(name.value.trim(), urls[0] ?? null);
     else save({ grooves: Object.fromEntries(added.map(url => [newPracticeId(), url])) });
     dialog.close();
   };
@@ -89,6 +96,7 @@ export function bindGrooves(save: (patch: PracticePatch) => void, pause: () => v
 
   function clear() {
     if (dialog.open) dialog.close();
+    name.value = '';
     links.value = '';
     change = undefined;
     fallback.hidden = true;

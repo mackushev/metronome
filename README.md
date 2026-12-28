@@ -45,20 +45,25 @@ Drag **Speed** or use **−5%** and **+5%** between 70% and 110%. Use **↺** to
 If YouTube rounds or declines a speed, the slider shows the confirmed
 playback speed and explains the difference.
 
-Drag the time slider or step by 1 second or 0.1 seconds to find a passage.
+The speed slider and percentage turn red when slower and blue when faster.
+Use YouTube’s timeline to find a passage, then open **☰** next to the speed
+slider for steps of 1 second or 0.1 seconds and loop controls.
+Drag the panel by its title or focus the title and use the arrow keys.
+Press **Home** on the title to return it to the speed slider.
 Press **Start loop** to mark the start and play. Press the same button
 (**End loop**) to add the section to the list below and repeat it.
 **Cancel** discards an unfinished selection. Choose a saved section to
 repeat it. Choose it again or press **Full song** to continue without
 repeating. Adjust the active section with **−** and **+** in 0.1-second
-steps. **×** removes a section. Seeking accuracy depends on YouTube
+steps. **✎** lets you name or rename a section. Leave the name blank
+to display only its times. **×** removes a section. Seeking accuracy depends on YouTube
 buffering and keyframes.
 
 Loops sync with the song in Firestore. Each YouTube version has its own
 list. Reopening a video always starts in **Full song** mode.
 
 Under **Groove Scribe**, use **+ Add links** to paste one or more
-**mikeslessons.com/groove/** links, one per line. Use **+ Groove** on a
+**gscribe.com/share/** or **mikeslessons.com/groove/** links, one per line. Use **+ Groove** on a
 loop to attach a single link, and **✎** to change or unlink it. Opening
 a groove pauses YouTube and launches a separate window (or a browser tab).
 Close it to return to the same loop and press play to resume.
