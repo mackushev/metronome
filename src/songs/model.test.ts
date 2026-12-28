@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultSettings } from '../state';
-import { parseSong, songClick, youtubeId, type Song } from './model';
+import { parseSong, youtubeId, type Song } from './model';
 
 const song: Song = { title: 'Test', artist: '', notes: '', bpm: 99, beats: 7, unit: 8, videos: [], primary: 0 };
 const id = 'aB-cD_12345';
@@ -29,20 +28,5 @@ describe('song cards', () => {
       { videos, primary: 2 }, { videos: [null] }, { videos: [{ ...video, id: '<script>' }] },
       { videos: [{ ...video, category: 'invalid' }] },
     ]) expect(parseSong({ ...song, ...patch })).toBeNull();
-  });
-
-  it('isolates the song click from trainer, gaps, count, mutes and subdivisions', () => {
-    const base = defaultSettings();
-    base.trainer.enabled = base.gapClick.enabled = base.voiceCount = true;
-    base.mutedSubs = ['0-0'];
-    base.subdivision = 3;
-    const click = songClick(base, song);
-    expect(click).toMatchObject({
-      beats: 7, bpm: 99, subdivision: 1, mutedSubs: [], voiceCount: false,
-      trainer: { enabled: false }, gapClick: { enabled: false },
-      beatStates: ['accent', 'normal', 'normal', 'normal', 'normal', 'normal', 'normal'],
-    });
-    expect(base.trainer.enabled && base.gapClick.enabled).toBe(true);
-    expect(base.beats).toBe(4);
   });
 });

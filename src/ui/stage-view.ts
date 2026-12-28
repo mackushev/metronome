@@ -13,7 +13,7 @@ export interface StagePosition {
 
 /** Per-frame context the main loop feeds the stage overlay. */
 export interface StageContext {
-  /** Song title and tempo, speed-trainer status, or null when inactive. */
+  /** Speed-trainer status or null when inactive. */
   statusText: string | null;
 }
 
@@ -215,7 +215,7 @@ export class StageView {
 
   /** Refresh the bottom strip: speed-trainer status and the exercise panel. */
   private updateInfo(ctx: StageContext): void {
-    // Song or speed trainer.
+    // Speed trainer.
     const showStatus = ctx.statusText != null;
     this.statusLine.style.display = showStatus ? '' : 'none';
     if (showStatus && this.statusLine.textContent !== ctx.statusText) {

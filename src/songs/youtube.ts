@@ -1,10 +1,9 @@
-import { videoUrl } from './model';
+import { bindTransport, type VideoTransport } from './transport';
 
-interface Player {
+interface Player extends VideoTransport {
   getPlaylist?(): string[];
   cuePlaylist?(options: { listType: 'playlist'; list: string }): void;
   destroy(): void;
-  pauseVideo(): void;
   getPlaybackRate(): number;
   getAvailablePlaybackRates(): number[];
   setPlaybackRate(rate: number): void;
@@ -57,7 +56,9 @@ export function bindPlayer(onPlay: () => void) {
   const value = document.querySelector<HTMLOutputElement>('#song-speed-value')!;
   const reset = document.querySelector<HTMLButtonElement>('#song-speed-reset')!;
   const note = document.getElementById('song-speed-note')!;
-  const external = document.querySelector<HTMLAnchorElement>('#song-external')!;
+  const slower = document.querySelector<HTMLButtonElement>('#song-slower')!;
+  const faster = document.querySelector<HTMLButtonElement>('#song-faster')!;
+  const transport = bindTransport();
   let player: Player | undefined;
   let generation = 0;
   let timeout: number;
@@ -70,6 +71,8 @@ export function bindPlayer(onPlay: () => void) {
     value.value = percent + '%';
     speed.setAttribute('aria-valuetext', value.value);
     reset.disabled = !ready || percent === 100;
+    slower.disabled = !ready || speed.disabled || percent <= Number(speed.min);
+    faster.disabled = !ready || speed.disabled || percent >= Number(speed.max);
   }
 
   function clear() {
@@ -84,7 +87,7 @@ export function bindPlayer(onPlay: () => void) {
     displaySpeed(100);
     note.textContent = '';
     speed.disabled = true;
-    external.removeAttribute('href');
+    transport.attach();
   }
 
   function syncSpeed(settled = false) {
@@ -112,17 +115,17 @@ export function bindPlayer(onPlay: () => void) {
     player.setPlaybackRate(percent / 100);
   }
   speed.oninput = () => setSpeed(speed.valueAsNumber);
+  slower.onclick = () => { speed.stepDown(); setSpeed(speed.valueAsNumber); };
+  faster.onclick = () => { speed.stepUp(); setSpeed(speed.valueAsNumber); };
   reset.onclick = () => setSpeed(100);
 
   async function show(id: string) {
     clear();
-    external.href = videoUrl(id);
     const current = generation;
     screen.textContent = 'Loading YouTube…';
     function fail(message: string) {
       if (current !== generation) return;
       clear();
-      external.href = videoUrl(id);
       const retry = document.createElement('button');
       retry.textContent = 'Retry';
       retry.onclick = () => void show(id);
@@ -143,13 +146,16 @@ export function bindPlayer(onPlay: () => void) {
             if (current !== generation) return;
             window.clearTimeout(timeout);
             ready = true;
+            transport.attach(player);
             syncSpeed();
           },
           onPlaybackRateChange() {
             if (current === generation) syncSpeed();
           },
           onStateChange({ data }) {
-            if (current !== generation || data !== 1) return;
+            if (current !== generation || !ready) return;
+            transport.state(data);
+            if (data !== 1) return;
             syncSpeed();
             onPlay();
           },
@@ -160,7 +166,11 @@ export function bindPlayer(onPlay: () => void) {
       });
     } catch { fail(unavailable); }
   }
-  return { show, clear, pause() { if (ready) player?.pauseVideo(); } };
+  return {
+    show, clear, toggle: transport.toggle,
+    get active() { return transport.active; },
+    pause() { if (ready) player?.pauseVideo(); },
+  };
 }
 
 // Use the official playlist embed with autoplay off, then release the iframe

@@ -95,6 +95,10 @@ function setup() {
       }
       getPlaylist = () => [id(2), id(3), id(3), id(4)];
       destroy = destroy;
+      playVideo = vi.fn();
+      getDuration = () => 180;
+      getCurrentTime = () => 0;
+      seekTo = vi.fn();
       pauseVideo = vi.fn();
       getPlaybackRate = () => 1;
       getAvailablePlaybackRates = () => [1];
@@ -306,4 +310,79 @@ it('takes the tempo from a grouped version and recalculates it when the group ch
   expect(changesFor(planPlaylist([lesson, original], new Map()))[0].song.bpm).toBe(130);
   const other = track(6, 'Example Band — One | 150 BPM');
   expect(changesFor(planPlaylist([other], new Map([['saved', song]])))[0].song.bpm).toBe(105);
+});
+
+it('matches scores, grade labels, reversed credits, lesson prefixes and covers without a dash', () => {
+  const versions = [
+    track(1, 'Band Name - Long Song Title (Drum Score)'),
+    track(2, 'LONG SONG TITLE - Band Name - DRUM COVER // Teacher //'),
+    track(3, 'Band Name - Long Song Title (Drumless Score)'),
+    track(4, 'Long Song Title Trinity Grade 6 Drums'),
+    track(5, 'Second Song - OTHER BAND  Drum Cover'),
+    track(6, 'Как играть Second Song — Урок игры на барабанах — Other Band'),
+    track(7, 'Another Example Band - Third Song (drumless)'),
+    track(8, 'Third Song Drum Cover Another Example Band'),
+  ];
+  for (const ordered of [versions, [...versions].reverse()]) {
+    const changes = changesFor(planPlaylist(ordered, new Map()));
+    expect(changes).toHaveLength(3);
+    const groups = changes.map(({ song }) => [song.artist, song.title, song.videos.length]);
+    expect(groups).toContainEqual(['Band Name', 'Long Song Title', 4]);
+    expect(groups).toContainEqual(['Other Band', 'Second Song', 2]);
+    expect(groups).toContainEqual(['Another Example Band', 'Third Song', 2]);
+  }
+});
+
+it('attaches versions to a saved card by its title, old video credit, or artist initials', () => {
+  for (const saved of [
+    { ...song, title: 'The Track', artist: '' },
+    { ...song, title: 'The Track', artist: 'AEB' },
+    { ...song, title: 'The Track (Drum Score)', artist: 'Another Example Band' },
+    { ...song, title: 'Personal name', artist: '', videos: [
+      { ...song.videos[0], label: 'Как играть The Track — Урок игры на барабанах — Another Example Band' },
+    ] },
+  ]) {
+    const changes = changesFor(planPlaylist([
+      track(2, 'The Track Drum Cover Another Example Band'), track(3, 'Another Example Band - The Track (Drumless)'),
+    ], new Map([['saved', saved]])));
+    expect(changes).toHaveLength(1);
+    expect(changes[0]).toMatchObject({ existing: true, id: 'saved', song: { bpm: 105, notes: 'Keep', title: saved.title } });
+    expect(changes[0].song.videos.map(v => v.id)).toEqual([id(2), id(3)]);
+  }
+});
+
+it('does not infer an artist when two artists share a title in the same import', () => {
+  const library = new Map([['saved', { ...song, title: 'One', artist: '' }]]);
+  const changes = changesFor(planPlaylist([track(2, 'Other Band - One'), track(3, 'Example Band - One')], library));
+  expect(changes).toHaveLength(2);
+  expect(changes.every(c => !c.existing)).toBe(true);
+});
+
+it('matches a reversed cover credit to a saved title with or without the artist', () => {
+  const title = 'Love Rears Its Ugly Head';
+  const cover = track(2, "LOVE REARS IT'S UGLY HEAD - Living Colour - Drum Cover // Teacher //");
+  const score = track(3, 'Living Colour - Love Rears Its Ugly Head (Drum Score)');
+  const exam = track(4, 'Love Rears Its Ugly Head Trinity Grade 6 Drums');
+  for (const artist of ['Living Colour', '']) {
+    const saved = { ...song, title, artist };
+    const library = new Map([['saved', saved]]);
+    for (const versions of [[cover], [cover, score, exam], [exam, score, cover]]) {
+      const changes = changesFor(planPlaylist(versions, library));
+      expect(changes).toHaveLength(1);
+      expect(changes[0]).toMatchObject({ existing: true, id: 'saved', song: { artist, title, notes: 'Keep', bpm: 105 } });
+      expect(changes[0].song.videos).toHaveLength(versions.length);
+    }
+    expect(saved.videos).toHaveLength(1);
+  }
+  const old = { ...song, title: 'Living Colour', artist: "LOVE REARS IT'S UGLY HEAD", videos: [
+    { ...song.videos[0], id: cover.id, label: cover.label },
+  ] };
+  const existing = new Map([['reversed', old]]);
+  const changes = changesFor(planPlaylist([cover, exam, score], existing));
+  expect(changes).toHaveLength(1);
+  expect(changes[0].id).toBe('reversed');
+  expect(changes[0].song.videos).toHaveLength(2);
+  existing.set('correct', { ...song, title, artist: 'Living Colour' });
+  const corrected = changesFor(planPlaylist([cover, score], existing));
+  expect(corrected.map(c => c.id)).toEqual(['correct']);
 });

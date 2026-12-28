@@ -4,12 +4,42 @@ import { videoUrl, type Video } from './model';
 
 function categoryOf(text: string): Video['category'] {
   if (/\b(?:drum[ -]?less|no drums?|without drums?|drums? removed|minus drums?)\b|без (?:барабанов|ударных)/i.test(text)) return 'Drumless';
-  if (/\b(?:lesson|tutorial|how to play|drum breakdown|masterclass)\b|разбор|урок/i.test(text)) return 'Lesson';
+  if (/\b(?:lesson|tutorial|how to play|drum breakdown|masterclass|lessons)\b|разбор|урок|как (?:играть|сыграть)/i.test(text)) return 'Lesson';
   if (/\bcover\b|кавер/i.test(text)) return 'Cover';
   return 'Original';
 }
 
-// oEmbed identifies the uploader and video, not structured song credits.
+// These labels describe the arrangement or the lesson, not the composition.
+// Keep meaningful parentheticals such as "(Part 2)" in the title.
+const notation = /\b(?:drums? (?:score|notation|transcription|tabs?|sheet music)|sheet music|drum chart)\b|партия ударных|ноты для барабанов/i;
+
+export function stripVersion(text: string) {
+  const clean = text
+    .replace(/\s*[(\[]([^()[\]]*)[)\]]/g, (whole, part: string) =>
+      notation.test(part) || /^(?:live\b|acoustic\b|concert\b|official\b|original\b|концерт|лайв)/i.test(part) ? '' : whole)
+    .replace(/\s+[-–—|]\s+(?:live\b|acoustic\b|концерт|лайв).*$/i, '')
+    .replace(/\s+(?:(?:trinity|rockschool|rock & pop)\s+)?grade\s+\d+\s+(?:drums?|drum kit)\b.*$/i, '')
+    .replace(/\s+(?:drums?\s+)?(?:партия ударных|ноты для барабанов|drum (?:score|chart|notation|sheet music))\s*$/i, '')
+    .replace(/\s+(?:(?:drum[s]?\s*)?(?:cover|tutorial|lesson)|drumless|без барабанов|кавер|разбор)\s*$/i, '')
+    .trim();
+  return clean || text;
+}
+
+function credits(text: string, channel: string) {
+  // A teaching or cover label between the song and artist acts as a separator.
+  const lesson = text.match(/^(?:как (?:играть|сыграть)|how to play)\s+(.+?)\s+[-–—|]\s+(?:урок[^|–—-]*|drum lesson[^|–—-]*)\s+[-–—|]\s+(.+)$/i);
+  const cover = text.match(/^([^-–—|]+?)\s+drums? (?:cover|tutorial|lesson)\s+(?:by\s+)?([^|–—-]+)$/i);
+  const quoted = text.match(/["“«]([^"”»]+)["”»]\s+by\s+(.+)$/i);
+  const named = lesson ?? quoted ?? (cover && !/^(?:with|by|on|featuring|ft\.?|\/)/i.test(cover[2]) ? cover : null);
+  if (named) return { title: named[1].trim(), artist: named[2].trim(), explicit: true };
+  const clean = stripVersion(text)
+    .replace(/^[★☆\s]+|[★☆\s]+$/g, '')
+    .replace(/^(?:как (?:играть|сыграть)|how to play)\s+/i, '');
+  const pair = clean.match(/^(.+?)\s+[-–—]\s+(.+)$/);
+  const official = channel.match(/^(.+?)(?:\s+-\s+Topic|VEVO)$/i);
+  return { title: pair?.[2]?.trim() || clean, artist: pair?.[1]?.trim() || official?.[1] || '', explicit: false };
+}
+
 // Keep the full video title as the version label and suggest editable fields.
 export function videoDetails(rawTitle: string, channel: string, hint?: TempoHint) {
   const label = rawTitle.trim().slice(0, 200);
@@ -20,17 +50,16 @@ export function videoDetails(rawTitle: string, channel: string, hint?: TempoHint
   const clean = label
     .replace(/[(\[]([^()[\]]*)[)\]]/g, (whole, part: string) =>
       categoryOf(part) !== 'Original' || /\b(official|video|audio|lyrics?|remaster(?:ed)?|hd|4k)\b/i.test(part) ||
-        tempoMarker.test(part) || meter.test(part) ? '' : whole)
+        notation.test(part) || tempoMarker.test(part) || meter.test(part) ? '' : whole)
     .replace(tempoMarker, '').replace(meter, '')
+    .replace(/\s+[★☆]\s+(?:free\s+)?(?:video\s+)?drum lesson.*$/i, '')
     .replace(/\s+[|•]\s+.*$/, '')
     .replace(/\s+[-–—]\s+(?:(?:drum[s]?\s*)?(?:cover|lesson|tutorial)|drumless|official (?:music )?video|разбор|кавер).*$/i, '')
     .replace(/\s+[-–—|]\s*$/, '').trim();
-  const pair = clean.match(/^(.+?)\s+[-–—]\s+(.+)$/);
-  const official = channel.match(/^(.+?)(?:\s+-\s+Topic|VEVO)$/i);
-  const artist = pair?.[1] ?? official?.[1] ?? '';
+  const credit = credits(clean || label, channel);
   return {
     label, category, channel: channel.trim().slice(0, 200),
-    title: pair?.[2]?.trim() || clean || label, artist: artist.trim().slice(0, 200),
+    title: credit.title || label, artist: credit.artist.slice(0, 200), explicitCredit: credit.explicit,
     bpm: tempo?.bpm, bpmSource: tempo?.source,
     beats: time ? Number(time[1]) : undefined,
     unit: time ? Number(time[2]) : undefined,

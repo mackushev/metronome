@@ -17,7 +17,7 @@ Use the top navigation to switch modes. Open Studio from Songs on a computer.
 | **Metronome** | `/` (default) | Classic metronome with beats, subdivisions, accents, and a beat bar |
 | **Exercises** | `/exercises` | Sheet-music practice view with auto-advance and filtering by page/topic |
 | **Polyrhythm** | `/polyrhythm` | Two independent pulse streams (A : B) sharing one cycle on the circle |
-| **Songs** | `/songs` | Search your library, choose a video or play the song click |
+| **Songs** | `/songs` | Search, loop a video section or open the metronome at the song tempo |
 | **Studio** | `/studio` | Create, edit and delete song cards on a computer |
 
 ### Song library
@@ -41,16 +41,21 @@ enter a title. Valid tempos are 20–300 BPM and meters are 1–16 beats over
 Firestore stores one document per song at
 `users/{uid}/songs/{songId}` with video IDs and labels. Media stays on
 YouTube. Selecting a video loads its embedded player over the network.
-Drag **Speed** from 70% to 110% in 5% steps. Use **↺** to return to 100%.
+Drag **Speed** or use **−5%** and **+5%** between 70% and 110%. Use **↺** to return to 100%.
 If YouTube rounds or declines a speed, the slider shows the confirmed
-playback speed and explains the difference. If embedding is blocked, use
-**Open on YouTube**.
+playback speed and explains the difference.
 
-On phones, **Songs** is read-only. Search by title or artist. **Start click**
-uses the song tempo and meter with your sound, volume and timing offset.
-**Stage** starts the click and opens a full-screen beat display. Tap to
-stop or restart. Starting a video stops the click and vice versa.
-Your regular tempo, trainer, accents and subdivisions stay unchanged.
+Drag the time slider or step by 1 second or 0.1 seconds to find a passage.
+**Start A** marks the current position and starts playback. **Stop B** marks
+the end and repeats the section. Adjust either boundary with **−** and **+**
+in 0.1-second steps. **Reset** clears both markers and keeps the current
+playback state. Seeking accuracy depends on YouTube buffering and keyframes.
+Changing videos or leaving the song clears the loop.
+
+On phones, **Songs** is read-only. Search by title or artist. **Metronome →**
+opens the main metronome at the saved song BPM with playback stopped.
+Your meter, trainer, accents and subdivisions stay unchanged. Enter **Stage**
+from the metronome.
 
 ### Import a YouTube playlist
 
@@ -60,8 +65,9 @@ YouTube watch links containing `&list=…`. When pasting one into the song
 editor, choose **Preview entire playlist** or **Use this video only**.
 
 Studio groups versions by artist and title and skips video IDs already
-present in the library. It recognizes common labels such as Live, Cover,
-Drumless and Lesson. Check the proposed matches, especially when titles
+present in the library. It checks existing song cards and version labels,
+including reversed credits, lesson titles, drum scores and exam grades.
+Check the proposed matches, especially when titles
 omit the artist. Uncheck a song to exclude all proposed versions in its group.
 Check it again to restore them. Each group shows its BPM and source.
 An original recording takes priority over a slower lesson. If no clear

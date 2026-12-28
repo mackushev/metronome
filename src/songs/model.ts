@@ -1,4 +1,4 @@
-import { BPM_MAX, BPM_MIN, type Settings } from '../state';
+import { BPM_MAX, BPM_MIN } from '../state';
 
 export const categories = ['Original', 'Lesson', 'Drumless', 'Cover', 'Other'] as const;
 export interface Video {
@@ -87,15 +87,6 @@ export function parseSong(raw: unknown): Song | null {
       !song.videos.every(v => v && typeof v.id === 'string' && videoId.test(v.id) &&
         categories.includes(v.category) && typeof v.label === 'string' && v.label.length <= 200)) return null;
   return song;
-}
-
-export function songClick(base: Settings, song: Song): Settings {
-  return {
-    ...base, bpm: song.bpm, beats: song.beats, subdivision: 1, mutedSubs: [], voiceCount: false,
-    beatStates: Array.from({ length: song.beats }, (_, i) => i ? 'normal' : 'accent'),
-    gapClick: { ...base.gapClick, enabled: false },
-    trainer: { ...base.trainer, enabled: false },
-  };
 }
 
 export function tempo(song: Song) {

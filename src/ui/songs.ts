@@ -32,9 +32,7 @@ export function isLibrary(mode: AppMode) {
 
 export function bindSongs(log: PracticeLog, actions: {
   navigate(mode: AppMode): void;
-  stop(): void;
-  click(): void;
-  stage(): void;
+  metronome(bpm: number): void;
   videoStarted(): void;
 }) {
   const el = (id: string) => document.getElementById(id)!;
@@ -44,8 +42,7 @@ export function bindSongs(log: PracticeLog, actions: {
   const detail = el('song-detail');
   const prompt = el('song-prompt');
   const search = document.querySelector<HTMLInputElement>('#song-search')!;
-  const version = document.querySelector<HTMLSelectElement>('#song-version')!;
-  const pulse = el('song-pulse');
+  const versions = el('song-version');
   const desktop = window.matchMedia?.('(min-width: 760px) and (hover: hover) and (pointer: fine)');
   const player = bindPlayer(actions.videoStarted);
   const playlist = bindPlaylist(() => editing && uid && log.songs && !failure && loaded && !writing
@@ -76,10 +73,8 @@ export function bindSongs(log: PracticeLog, actions: {
   let writing = false;
   let generation = 0;
   let listenerId = 0;
-  let clicking = false;
   let changed = false;
   let editing = false;
-  let activeBeat: number | null = null;
 
   function renderList() {
     const query = search.value.trim().toLowerCase();
@@ -111,7 +106,6 @@ export function bindSongs(log: PracticeLog, actions: {
   }
 
   function select(id: string | null, create = false) {
-    actions.stop();
     player.clear();
     editor.close();
     changed = false;
@@ -123,10 +117,8 @@ export function bindSongs(log: PracticeLog, actions: {
     el('song-name').textContent = current?.title ?? '';
     el('song-by').textContent = current?.artist ?? '';
     el('song-notes').textContent = current?.notes ?? '';
-    el('song-tempo').textContent = current ? tempo(current) : '';
-    version.replaceChildren();
-    pulse.replaceChildren();
-    activeBeat = null;
+    el('song-metronome').title = current ? 'Open metronome at ' + current.bpm + ' BPM' : '';
+    versions.replaceChildren();
     renderList();
     renderStatus();
     if (editing) {
@@ -134,17 +126,34 @@ export function bindSongs(log: PracticeLog, actions: {
       return;
     }
     if (!current) return;
-    for (let i = 0; i < current.beats; i++) pulse.append(document.createElement('span'));
     el('song-media').hidden = !current.videos.length;
     const { videos, primary } = current;
-    videos.forEach((v, i) => {
-      const label = v.label || 'Video ' + (i + 1);
-      version.add(new Option(`${i === primary ? '★ ' : ''}${v.category} · ${label}`, String(i)));
+    versions.hidden = videos.length < 2;
+    if (!videos.length) return;
+    void player.show(videos[primary].id);
+    if (versions.hidden) return;
+
+    const counts = new Map<string, number>();
+    for (const { category } of videos) counts.set(category, (counts.get(category) ?? 0) + 1);
+    const seen = new Map<string, number>();
+    let active = primary;
+    videos.forEach(({ id, category, label }, index) => {
+      const number = (seen.get(category) ?? 0) + 1;
+      seen.set(category, number);
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = counts.get(category) === 1 ? category : `${category} ${number}`;
+      button.title = label;
+      button.setAttribute('aria-pressed', String(index === active));
+      button.onclick = () => {
+        if (index === active) return;
+        versions.children[active].setAttribute('aria-pressed', 'false');
+        button.setAttribute('aria-pressed', 'true');
+        active = index;
+        void player.show(id);
+      };
+      versions.append(button);
     });
-    if (videos.length) {
-      version.selectedIndex = primary;
-      void player.show(videos[primary].id);
-    }
   }
 
   function renderStatus() {
@@ -226,8 +235,8 @@ export function bindSongs(log: PracticeLog, actions: {
       }
       const next = selected && songs.get(selected);
       if (selected && !writing && JSON.stringify(next) !== JSON.stringify(current)) {
-        // Keep the live click at the original tempo until the performer reopens the song.
-        if (clicking || changed) changed = true;
+        // Keep the active playback position and loop during remote edits.
+        if (player.active || changed) changed = true;
         else if (editor.dirty) editor.message('Changed on another device. Cancel to reload or save to overwrite.');
         else return select(next ? selected : null);
       }
@@ -287,28 +296,14 @@ export function bindSongs(log: PracticeLog, actions: {
   el('song-new').onclick = () => { if (editor.canLeave()) select(null, true); };
   search.oninput = renderList;
   el('song-back').onclick = () => select(null);
-  el('song-click').onclick = actions.click;
-  el('song-stage').onclick = actions.stage;
-  version.onchange = () => {
-    const video = current?.videos[version.selectedIndex];
-    if (video) void player.show(video.id);
+  el('song-metronome').onclick = () => {
+    if (current && !editing) actions.metronome(current.bpm);
   };
   window.addEventListener('pagehide', player.pause);
 
   return {
     show,
     canLeave: () => writing || editor.canLeave(),
-    get song() { return editing ? undefined : current; },
-    playing(playing: boolean) {
-      clicking = playing;
-      if (playing) player.pause();
-      el('song-click').textContent = playing ? 'Stop click' : 'Start click';
-    },
-    tick(beat: number | null) {
-      if (beat === activeBeat) return;
-      if (activeBeat !== null) pulse.children[activeBeat]?.classList.remove('lit');
-      activeBeat = beat;
-      if (beat !== null) pulse.children[beat]?.classList.add('lit');
-    },
+    toggleVideo: player.toggle,
   };
 }
