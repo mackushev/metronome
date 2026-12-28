@@ -163,8 +163,12 @@
             <h2 id="playlist-heading">Import YouTube playlist</h2>
             <button type="button" id="playlist-close" aria-label="Close import">✕</button>
           </div>
+          <div id="playlist-choice" hidden>
+            <button type="button" class="song-primary" id="playlist-entire">Preview entire playlist</button>
+            <button type="button" id="playlist-single">Use this video only</button>
+          </div>
           <form id="playlist-form">
-            <input id="playlist-url" inputmode="url" aria-label="Playlist link" placeholder="Paste a YouTube playlist link" required />
+            <input id="playlist-url" inputmode="url" aria-label="Playlist link" placeholder="Playlist or video link with list=…" required />
             <button id="playlist-read">Preview</button>
           </form>
           <div id="playlist-screen" hidden></div>

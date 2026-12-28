@@ -2733,6 +2733,7 @@ body {
 }
 #playlist-dialog[open] { display: flex; flex-direction: column; gap: 14px; }
 #playlist-dialog::backdrop { background: rgb(0 0 0 / 65%); }
+#playlist-choice:not([hidden]) { display: flex; gap: 10px; flex-wrap: wrap; }
 #playlist-form, .playlist-track {
   display: grid;
   align-items: center;
@@ -2743,6 +2744,13 @@ body {
 #playlist-screen iframe { display: block; width: 100%; height: 220px; border: 0; }
 #playlist-groups { overflow-y: auto; overscroll-behavior: contain; }
 #playlist-groups section { padding: 14px 0; border-top: 1px solid var(--panel-border); }
+.playlist-song { display: flex; align-items: center; gap: 12px; }
+#playlist-groups input[type=checkbox] {
+  flex: none; width: 21px; height: 21px; min-height: 0; margin: 0; padding: 0;
+  accent-color: var(--accent); cursor: pointer;
+}
+#playlist-groups .is-skipped .playlist-song div,
+#playlist-groups .is-skipped .playlist-track { opacity: 0.55; }
 #playlist-groups small { display: block; margin-top: 4px; color: var(--dim); }
 #playlist-groups select { width: 128px; }
 #playlist-status, #playlist-summary { color: var(--dim); margin: 0; font-size: 14px; }

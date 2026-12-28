@@ -1,5 +1,5 @@
 import { playlistId, songId, videoUrl, type Song, type SongCloud } from '../songs/model';
-import { changesFor, groups, newSong, planPlaylist, readPlaylist, type Choice, type Plan } from '../songs/playlist';
+import { changesFor, groups, groupTempo, newSong, planPlaylist, readPlaylist, type Choice, type Plan } from '../songs/playlist';
 
 interface Source {
   uid: string;
@@ -12,6 +12,10 @@ function caption(song: Song) {
   return [song.artist, song.title].filter(Boolean).join(' — ');
 }
 
+function quantity(n: number, label: string) {
+  return n + ' ' + label + (n === 1 ? '' : 's');
+}
+
 function signature(songs: Map<string, Song>) {
   return JSON.stringify([...songs]);
 }
@@ -20,6 +24,10 @@ export function bindPlaylist(source: () => Source | null) {
   const dialog = document.querySelector<HTMLDialogElement>('#playlist-dialog')!;
   const field = dialog.querySelector<HTMLInputElement>('#playlist-url')!;
   const form = dialog.querySelector('form')!;
+  const heading = dialog.querySelector<HTMLElement>('#playlist-heading')!;
+  const choice = dialog.querySelector<HTMLElement>('#playlist-choice')!;
+  const entire = dialog.querySelector<HTMLButtonElement>('#playlist-entire')!;
+  const single = dialog.querySelector<HTMLButtonElement>('#playlist-single')!;
   const read = dialog.querySelector<HTMLButtonElement>('#playlist-read')!;
   const close = dialog.querySelector<HTMLButtonElement>('#playlist-close')!;
   const screen = dialog.querySelector<HTMLElement>('#playlist-screen')!;
@@ -35,6 +43,10 @@ export function bindPlaylist(source: () => Source | null) {
   let writing = false;
 
   function reset() {
+    choice.hidden = true;
+    form.hidden = false;
+    single.onclick = null;
+    heading.textContent = 'Import YouTube playlist';
     pending?.abort();
     pending = undefined;
     plan = undefined;
@@ -79,12 +91,13 @@ export function bindPlaylist(source: () => Source | null) {
       const used = new Set(data.choices.map(c => c.target));
       for (const [id, song] of data.targets) {
         const exists = data.existing.has(id);
-        if (id !== item.target && (exists || used.has(id))) {
+        if (id !== item.target && !data.excluded.has(id) && (exists || used.has(id))) {
           target.add(new Option((exists ? 'Library · ' : 'New · ') + caption(song), id));
         }
       }
     }
     target.onfocus = target.onpointerdown = options;
+    target.onblur = () => { target.length = 1; };
     target.onchange = () => {
       if (target.value === 'stay') return;
       if (target.value === 'new') {
@@ -101,28 +114,63 @@ export function bindPlaylist(source: () => Source | null) {
     const grouped = groups(data);
     const skipped = grouped.get('') ?? [];
     grouped.delete('');
-    let updated = 0;
     const content = document.createDocumentFragment();
-    const destinations = grouped.size;
     if (skipped.length) grouped.set('', skipped);
+    function summarize() {
+      let total = 0, updated = 0, created = 0;
+      for (const [id, items] of grouped) {
+        if (!id || data.excluded.has(id)) continue;
+        total += items.length;
+        if (data.existing.has(id)) updated++;
+        else created++;
+      }
+      summary.textContent = `${quantity(total, 'video')} · ${quantity(created, 'new song')} · ${updated} updated`;
+      save.disabled = !total;
+    }
     for (const [id, items] of grouped) {
       const group = document.createElement('section');
-      const heading = document.createElement('strong');
+      const header = document.createElement('div');
+      header.className = 'playlist-song';
+      const name = document.createElement('strong');
       const existing = data.existing.has(id);
-      if (existing) updated++;
-      heading.textContent = id ? caption(data.targets.get(id)!) : 'Skipped';
+      name.textContent = id ? caption(data.targets.get(id)!) : 'Skipped videos';
       const badge = document.createElement('small');
-      badge.textContent = (id ? existing ? 'In library · ' : 'New song · ' : '') + items.length +
-        (items.length === 1 ? ' video' : ' videos');
-      group.append(heading, badge);
-      for (const item of items) group.append(row(data, item, items.length));
+      badge.textContent = (id ? existing ? 'In library · ' : 'New song · ' : '') + quantity(items.length, 'video');
+      if (id) {
+        const hint = groupTempo(items);
+        const bpm = existing ? data.targets.get(id)!.bpm : hint?.bpm ?? 120;
+        const source = existing ? 'saved' : hint?.bpmSource ?? 'default';
+        badge.textContent += ` · ${bpm} BPM (${source})`;
+      }
+      const info = document.createElement('div');
+      info.append(name, badge);
+      header.append(info);
+      const tracks = document.createElement('div');
+      for (const item of items) tracks.append(row(data, item, items.length));
+      if (id) {
+        const include = document.createElement('input');
+        include.type = 'checkbox';
+        include.checked = !data.excluded.has(id);
+        include.setAttribute('aria-label', 'Import ' + name.textContent);
+        function update() {
+          group.classList.toggle('is-skipped', !include.checked);
+          tracks.inert = !include.checked;
+        }
+        include.onchange = () => {
+          if (include.checked) data.excluded.delete(id);
+          else data.excluded.add(id);
+          update();
+          summarize();
+        };
+        update();
+        header.prepend(include);
+      }
+      group.append(header, tracks);
       content.append(group);
     }
     preview.replaceChildren(content);
-    const total = data.choices.length - skipped.length;
-    summary.textContent = `${total} videos · ${destinations - updated} new songs · ${updated} updated`;
     actions.hidden = !data.choices.length;
-    save.disabled = !total;
+    summarize();
   }
 
   async function load() {
@@ -132,6 +180,7 @@ export function bindPlaylist(source: () => Source | null) {
       status.textContent = 'Paste a YouTube link containing list=…';
       return;
     }
+    field.value = 'https://www.youtube.com/playlist?list=' + id;
     const controller = new AbortController();
     pending = controller;
     const start = source();
@@ -199,7 +248,7 @@ export function bindPlaylist(source: () => Source | null) {
       if (controller.signal.aborted) return;
       const count = changes.reduce((n, change) => n + change.song.videos.length, 0);
       reset();
-      status.textContent = `Imported ${count} videos into ${completed} songs.`;
+      status.textContent = `Imported ${quantity(count, 'video')} into ${quantity(completed, 'song')}.`;
       field.value = '';
     } catch {
       if (controller.signal.aborted) return;
@@ -210,15 +259,25 @@ export function bindPlaylist(source: () => Source | null) {
     }
   };
   form.onsubmit = event => { event.preventDefault(); if (!writing) void load(); };
+  entire.onclick = () => { void load(); field.focus(); };
   field.oninput = () => { if (!writing) reset(); };
   close.onclick = dismiss;
   dialog.oncancel = event => { event.preventDefault(); if (!writing) dismiss(); };
   return {
     dismiss,
-    open(url = '') {
+    open(url = '', useVideo?: () => void) {
       if (!source() || writing) return;
       reset();
       field.value = url;
+      if (useVideo) {
+        heading.textContent = 'Video or playlist?';
+        choice.hidden = false;
+        form.hidden = true;
+        single.onclick = () => { dismiss(); useVideo(); };
+        dialog.showModal();
+        entire.focus();
+        return;
+      }
       dialog.showModal();
       field.focus();
       if (url) void load();

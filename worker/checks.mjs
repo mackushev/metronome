@@ -73,11 +73,21 @@ test('only forwards the playlist request and returns selected fields', async t =
     return true;
   }, verify);
   const [url, options] = mock.mock.calls[0].arguments;
-  assert.equal(url.origin, 'https://www.googleapis.com');
+  assert.equal(url.origin, 'https://youtube.googleapis.com');
+  assert.equal(options.redirect, 'manual');
   assert.equal(url.searchParams.get('pageToken'), 'page');
   assert.deepEqual(options.headers, { 'X-Goog-Api-Key': env.YOUTUBE_API_KEY });
   assert.deepEqual(await r.json(), { items: [{ title: 'Title', id: 'example0001', channel: 'Artist' }, null], nextPageToken: 'next' });
   assert.equal(r.headers.get('Cache-Control'), 'no-store');
+});
+
+test('rejects redirects without sending the key to another endpoint', async t => {
+  const mock = t.mock.method(globalThis, 'fetch', async () => Response.redirect('https://elsewhere.example'));
+  const r = await handle(request(), env, async () => true, verify);
+  assert.equal(mock.mock.callCount(), 1);
+  assert.equal(mock.mock.calls[0].arguments[1].redirect, 'manual');
+  assert.equal(r.status, 502);
+  assert.deepEqual(await r.json(), { error: 'youtube-redirect' });
 });
 
 test('enforces user and global page limits and counts new imports separately', () => {
@@ -86,4 +96,32 @@ test('enforces user and global page limits and counts new imports separately', (
   assert.equal(allowed(10, 200, 1, false), false);
   assert.equal(allowed(9000, 0, 0, true), false);
   assert.notEqual(quotaDay(new Date('2026-07-12T06:59:00Z')), quotaDay(new Date('2026-07-12T07:00:00Z')));
+});
+
+test('extracts tempo from descriptions, falling back to tags for single videos without exposing text', async t => {
+  const mock = t.mock.method(globalThis, 'fetch', async () => Response.json({
+    items: [{ snippet: { resourceId: { videoId: 'example0001' }, title: 'One',
+      description: '0:45 Intro\nТемп: 115 ударов в минуту\nMore text', tags: ['90bpm'] } }],
+  }));
+  const r = await handle(request(), env, async () => true, verify);
+  assert.deepEqual(await r.json(), { items: [
+    { id: 'example0001', title: 'One', tempo: { bpm: 115, source: 'description' } },
+  ] });
+  assert.match(mock.mock.calls[0].arguments[0].searchParams.get('fields'), /description/);
+  const video = id => new Request('https://api.example/v1/video', {
+    method: 'POST', headers, body: JSON.stringify({ video: id }),
+  });
+  assert.equal((await handle(video('bad'), env, async () => true, verify)).status, 400);
+  assert.equal((await handle(video('example0001'), env, async () => false, verify)).status, 429);
+  mock.mock.mockImplementation(async () => Response.json({ items: [{ snippet: {
+    title: 'Two', description: '0:45 Intro', tags: ['drums', '112 BPM'],
+  } }] }));
+  const response = await handle(video('example0001'), env, async (_, first) => {
+    assert.equal(first, false);
+    return true;
+  }, verify);
+  assert.equal(mock.mock.calls[1].arguments[0].pathname, '/youtube/v3/videos');
+  assert.deepEqual(await response.json(), { items: [
+    { id: 'example0001', title: 'Two', tempo: { bpm: 112, source: 'tags' } },
+  ] });
 });

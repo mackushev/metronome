@@ -1,4 +1,5 @@
 import { identity, type Project } from './auth.ts';
+import { detectTempo } from '../../shared/tempo.ts';
 
 export interface Config extends Project {
   ALLOWED_ORIGINS: string;
@@ -8,14 +9,18 @@ export interface Config extends Project {
 type Reserve = (uid: string, first: boolean) => Promise<boolean>;
 interface Item {
   status?: { privacyStatus?: string };
-  snippet?: { title?: string; videoOwnerChannelTitle?: string; resourceId?: { videoId?: string } };
+  snippet?: {
+    title?: string; description?: string; tags?: string[]; videoOwnerChannelTitle?: string;
+    channelTitle?: string; resourceId?: { videoId?: string };
+  };
 }
 
 export async function handle(request: Request, env: Config, reserve: Reserve, verify = identity) {
   const url = new URL(request.url);
   const headers = new Headers({ 'Cache-Control': 'no-store', Vary: 'Origin' });
   const reply = (status: number, data: object) => Response.json(data, { status, headers });
-  if (url.pathname !== '/v1/playlist') return reply(404, { error: 'not-found' });
+  const single = url.pathname === '/v1/video';
+  if (!single && url.pathname !== '/v1/playlist') return reply(404, { error: 'not-found' });
   const origin = request.headers.get('Origin');
   if (!origin || !env.ALLOWED_ORIGINS.split(',').includes(origin)) return reply(403, { error: 'origin' });
   headers.set('Access-Control-Allow-Origin', origin);
@@ -31,7 +36,7 @@ export async function handle(request: Request, env: Config, reserve: Reserve, ve
   if (!token || !app) return reply(401, { error: 'credentials' });
   if (request.headers.get('Content-Type')?.split(';')[0] !== 'application/json' ||
       Number(request.headers.get('Content-Length')) > 4096 || !request.body) return reply(400, { error: 'invalid-request' });
-  let input: { list?: unknown; pageToken?: unknown };
+  let input: { list?: unknown; pageToken?: unknown; video?: unknown };
   try {
     const reader = request.body.getReader();
     const decoder = new TextDecoder();
@@ -49,35 +54,46 @@ export async function handle(request: Request, env: Config, reserve: Reserve, ve
     }
     input = JSON.parse(text + decoder.decode());
   } catch { return reply(400, { error: 'invalid-request' }); }
-  const list = input?.list;
+  const id = single ? input?.video : input?.list;
   const page = input?.pageToken ?? '';
-  if (typeof list !== 'string' || !/^[a-zA-Z0-9_-]{2,128}$/.test(list) ||
+  const pattern = single ? /^[a-zA-Z0-9_-]{11}$/ : /^[a-zA-Z0-9_-]{2,128}$/;
+  if (typeof id !== 'string' || !pattern.test(id) || (single && page !== '') ||
       typeof page !== 'string' || page.length > 2048) return reply(400, { error: 'invalid-playlist' });
   let uid: string;
   try { uid = await verify(token, app, env); }
   catch { return reply(401, { error: 'credentials' }); }
   if (!env.YOUTUBE_API_KEY) return reply(503, { error: 'not-configured' });
   try {
-    if (!await reserve(uid, !page)) return reply(429, { error: 'daily-limit' });
+    if (!await reserve(uid, !single && !page)) return reply(429, { error: 'daily-limit' });
   } catch { return reply(503, { error: 'quota-unavailable' }); }
-  const upstream = new URL('https://www.googleapis.com/youtube/v3/playlistItems');
-  upstream.search = new URLSearchParams({
-    playlistId: list, part: 'snippet,status', maxResults: '50',
-    fields: 'nextPageToken,items(status/privacyStatus,snippet(title,videoOwnerChannelTitle,resourceId/videoId))',
+  const upstream = new URL('https://youtube.googleapis.com/youtube/v3/' + (single ? 'videos' : 'playlistItems'));
+  upstream.search = new URLSearchParams(single ? {
+    id, part: 'snippet,status',
+    fields: 'items(status/privacyStatus,snippet(title,description,channelTitle,tags))',
+  } : {
+    playlistId: id, part: 'snippet,status', maxResults: '50',
+    fields: 'nextPageToken,items(status/privacyStatus,snippet(title,description,videoOwnerChannelTitle,resourceId/videoId))',
   }).toString();
   if (page) upstream.searchParams.set('pageToken', page);
   try {
     const response = await fetch(upstream, {
-      headers: { 'X-Goog-Api-Key': env.YOUTUBE_API_KEY }, redirect: 'error', signal: AbortSignal.timeout(15000),
+      // This Workers compatibility date rejects redirect: 'error' before
+      // sending the request. Never forward the key to a redirect target.
+      headers: { 'X-Goog-Api-Key': env.YOUTUBE_API_KEY }, redirect: 'manual', signal: AbortSignal.timeout(15000),
     });
     if (!response.ok) {
+      if (response.status >= 300 && response.status < 400) return reply(502, { error: 'youtube-redirect' });
       const status = [400, 403, 404, 429].includes(response.status) ? response.status : 502;
       return reply(status, { error: 'youtube' });
     }
     const result = await response.json<{ items: Item[]; nextPageToken?: string }>();
-    if (!Array.isArray(result.items)) throw new Error('Invalid playlist');
-    const items = result.items.map(({ status, snippet }) => status?.privacyStatus === 'private'
-      ? null : { title: snippet?.title, id: snippet?.resourceId?.videoId, channel: snippet?.videoOwnerChannelTitle });
+    if (!Array.isArray(result.items)) return reply(502, { error: 'youtube-response' });
+    const items = result.items.map(({ status, snippet }) => status?.privacyStatus === 'private' || !snippet?.title
+      ? null : {
+        title: snippet.title, id: single ? id : snippet.resourceId?.videoId,
+        channel: single ? snippet.channelTitle : snippet.videoOwnerChannelTitle,
+        tempo: detectTempo(snippet.title, snippet.description, snippet.tags),
+      });
     return reply(200, { items, nextPageToken: result.nextPageToken });
-  } catch { return reply(502, { error: 'youtube' }); }
+  } catch { return reply(502, { error: 'youtube-request' }); }
 }

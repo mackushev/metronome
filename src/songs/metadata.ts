@@ -1,4 +1,5 @@
-import { BPM_MAX, BPM_MIN } from '../state';
+import { detectTempo, tempoMarker, type TempoHint } from '../../shared/tempo';
+import { requestMetadata, type Credentials } from './youtube-api';
 import { videoUrl, type Video } from './model';
 
 function categoryOf(text: string): Video['category'] {
@@ -10,19 +11,17 @@ function categoryOf(text: string): Video['category'] {
 
 // oEmbed identifies the uploader and video, not structured song credits.
 // Keep the full video title as the version label and suggest editable fields.
-export function videoDetails(rawTitle: string, channel: string) {
+export function videoDetails(rawTitle: string, channel: string, hint?: TempoHint) {
   const label = rawTitle.trim().slice(0, 200);
   const category = categoryOf(label);
-  const tempo = /\b(\d{2,3})\s*bpm\b|\bbpm\s*[:=]?\s*(\d{2,3})\b/i;
+  const tempo = hint ?? detectTempo(rawTitle);
   const meter = /(?<![\d/])([1-9]|1[0-6])\s*\/\s*(2|4|8|16)(?![\d/])/;
-  const speed = label.match(tempo);
-  const bpm = Number(speed?.[1] ?? speed?.[2]);
   const time = label.match(meter);
   const clean = label
     .replace(/[(\[]([^()[\]]*)[)\]]/g, (whole, part: string) =>
       categoryOf(part) !== 'Original' || /\b(official|video|audio|lyrics?|remaster(?:ed)?|hd|4k)\b/i.test(part) ||
-        tempo.test(part) || meter.test(part) ? '' : whole)
-    .replace(tempo, '').replace(meter, '')
+        tempoMarker.test(part) || meter.test(part) ? '' : whole)
+    .replace(tempoMarker, '').replace(meter, '')
     .replace(/\s+[|•]\s+.*$/, '')
     .replace(/\s+[-–—]\s+(?:(?:drum[s]?\s*)?(?:cover|lesson|tutorial)|drumless|official (?:music )?video|разбор|кавер).*$/i, '')
     .replace(/\s+[-–—|]\s*$/, '').trim();
@@ -32,13 +31,33 @@ export function videoDetails(rawTitle: string, channel: string) {
   return {
     label, category, channel: channel.trim().slice(0, 200),
     title: pair?.[2]?.trim() || clean || label, artist: artist.trim().slice(0, 200),
-    bpm: bpm >= BPM_MIN && bpm <= BPM_MAX ? bpm : undefined,
+    bpm: tempo?.bpm, bpmSource: tempo?.source,
     beats: time ? Number(time[1]) : undefined,
     unit: time ? Number(time[2]) : undefined,
   };
 }
 
-export async function fetchVideoDetails(id: string, signal: AbortSignal) {
+// A lesson may use a slower practice tempo. Prefer the original when available.
+export function suggestedTempo(versions: ReturnType<typeof videoDetails>[]) {
+  const candidates = versions.filter(v => v.bpm !== undefined);
+  const originals = candidates.filter(v => v.category === 'Original');
+  const best = originals.length ? originals : candidates;
+  return best.length && best.every(v => v.bpm === best[0].bpm) ? best[0] : undefined;
+}
+
+export async function fetchVideoDetails(id: string, signal: AbortSignal, credentials?: Credentials) {
+  if (credentials) {
+    try {
+      const response = await requestMetadata({ video: id }, await credentials(), signal);
+      if (response.ok) {
+        const item = (await response.json()).items?.[0];
+        if (item?.id === id && item.title?.trim()) return videoDetails(item.title, item.channel ?? '', item.tempo);
+      }
+    } catch {
+      signal.throwIfAborted();
+    }
+  }
+  // Single links can still use the public title if enhanced metadata is unavailable.
   const endpoint = new URL('https://www.youtube.com/oembed');
   endpoint.searchParams.set('format', 'json');
   endpoint.searchParams.set('url', videoUrl(id));

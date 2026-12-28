@@ -25,9 +25,11 @@ Use the top navigation to switch modes. Open Studio from Songs on a computer.
 Sign in with the same Google account in Settings on both devices. Open
 **Songs → Studio** on your computer. The first song form opens automatically.
 For subsequent songs select **+ New song**. Paste a YouTube link into the
-first field and choose **Save song**. Studio requests the title and channel
-from YouTube oEmbed using the video ID. The first link suggests the song
-title, artist when recognizable, and tempo or meter when explicitly listed.
+first field and choose **Save song**. The first link suggests a title,
+artist and meter. Studio looks for an explicit tempo in YouTube titles
+and descriptions, plus tags for single links. The Worker returns the BPM
+and source, discarding descriptions and tags. If enhanced metadata is
+unavailable, single links fall back to the public oEmbed title and channel.
 The defaults are 120 BPM and 4/4. The first beat is accented.
 
 Use **+ Add video** for more versions. Each gets an editable label and
@@ -53,13 +55,18 @@ Your regular tempo, trainer, accents and subdivisions stay unchanged.
 ### Import a YouTube playlist
 
 In desktop Studio, paste a playlist into the YouTube field, or select
-**Import playlist**, paste a link and choose **Preview**. Video links
-with a list parameter also offer **Import entire playlist**.
+**Import playlist**, paste a link and choose **Preview**. Both accept
+YouTube watch links containing `&list=…`. When pasting one into the song
+editor, choose **Preview entire playlist** or **Use this video only**.
 
 Studio groups versions by artist and title and skips video IDs already
 present in the library. It recognizes common labels such as Live, Cover,
 Drumless and Lesson. Check the proposed matches, especially when titles
-omit the artist. Use **Move to…** to merge, split or skip a video. Nothing
+omit the artist. Uncheck a song to exclude all proposed versions in its group.
+Check it again to restore them. Each group shows its BPM and source.
+An original recording takes priority over a slower lesson. If no clear
+tempo is available, the preview marks 120 BPM as the default.
+Use **Move to…** to merge, split or skip a video. Nothing
 is written until you choose **Import**. Existing songs keep their tempo,
 meter, notes and main video. Imports are saved in transactions of up to
 100 songs. After an interrupted import, preview again to skip saved links.
@@ -78,7 +85,7 @@ credentials. The browser writes to the signed-in user's existing library.
 2. Check the Firebase IDs and allowed origins in `worker/wrangler.jsonc`.
    From `worker/` use Node 24, run `npm ci`, `npm run check`, `npm test`
    and `npm run deploy` with Wrangler signed in. If deploying to a different
-   account, update the trusted HTTPS endpoint in `src/songs/playlist.ts`
+   account, update the trusted HTTPS endpoint in `src/songs/youtube-api.ts`
    and its test before building Studio.
 3. In the Worker's **Settings → Variables and Secrets**, add
    `YOUTUBE_API_KEY` as a **Secret** and deploy. Keep this key out of Vite,
@@ -98,8 +105,9 @@ Worker's **Settings → Builds**. Set production branch `main`, root directory
 deploy command `npx wrangler deploy`. Keep the YouTube secret in the Worker.
 Pages CI also runs Worker checks before publishing the web app.
 
-Each user can start 20 previews and request 200 pages per Pacific day.
-The shared cap is 9,000 pages. A SQLite Durable Object stores daily counters
+Each user can start 20 previews and make 200 YouTube API requests per Pacific day.
+Single-video lookups and playlist pages share a global cap of 9,000 requests.
+A SQLite Durable Object stores daily counters
 keyed by a daily hash of the UID and clears them on the next active day.
 Counts include failed YouTube requests. Pages contain up to 50 entries.
 

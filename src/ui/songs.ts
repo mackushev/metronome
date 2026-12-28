@@ -52,6 +52,11 @@ export function bindSongs(log: PracticeLog, actions: {
     ? { uid, songs, cloud: log.songs, cached } : null);
   const editor = bindSongEditor({
     playlist: playlist.open,
+    credentials() {
+      const owner = uid;
+      const tokens = log.songs?.playlistTokens;
+      return owner && tokens ? () => tokens(owner) : undefined;
+    },
     save: song => void write(song),
     remove: () => void write(null),
     cancel: () => select(null),

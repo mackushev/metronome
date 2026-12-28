@@ -1,8 +1,10 @@
 import { categories, parseSong, playlistId, videoUrl, youtubeId, type Song, type Video } from '../songs/model';
-import { fetchVideoDetails, videoDetails } from '../songs/metadata';
+import { fetchVideoDetails, suggestedTempo, videoDetails } from '../songs/metadata';
+import type { Credentials } from '../songs/youtube-api';
 
 export function bindSongEditor(actions: {
-  playlist?(url: string): void;
+  playlist?(url: string, useVideo?: () => void): void;
+  credentials?(): Credentials | undefined;
   save(song: Song): void;
   cancel(): void;
   remove(): void;
@@ -48,7 +50,10 @@ export function bindSongEditor(actions: {
       title.setCustomValidity('');
     }
     if (!edited.has(artist)) artist.value = info?.artist ?? '';
-    if (!edited.has(bpm)) bpm.value = String(info?.bpm ?? 120);
+    if (!edited.has(bpm)) {
+      const versions = [...videos.children].flatMap(row => details.get(row) ?? []);
+      bpm.value = String(suggestedTempo(versions)?.bpm ?? 120);
+    }
     if (!edited.has(beats)) beats.value = String(info?.beats ?? 4);
     if (!edited.has(unit)) unit.value = String(info?.unit ?? 4);
   }
@@ -77,10 +82,13 @@ export function bindSongEditor(actions: {
     playlist.onclick = () => actions.playlist?.(url.value);
     url.addEventListener('paste', event => {
       const link = event.clipboardData?.getData('text/plain')?.trim();
-      if (link && actions.playlist && playlistId(link) && !youtubeId(link)) {
-        event.preventDefault();
-        actions.playlist(link);
-      }
+      if (!link || !actions.playlist || !playlistId(link)) return;
+      event.preventDefault();
+      const id = youtubeId(link);
+      actions.playlist(link, id ? () => {
+        url.value = videoUrl(id);
+        url.dispatchEvent(new Event('input', { bubbles: true }));
+      } : undefined);
     });
     url.oninput = async () => {
       url.setCustomValidity('');
@@ -103,16 +111,18 @@ export function bindSongEditor(actions: {
       }
       const controller = new AbortController();
       pending.set(row, controller);
-      const timeout = window.setTimeout(() => controller.abort(), 8000);
+      const credentials = actions.credentials?.();
+      const timeout = window.setTimeout(() => controller.abort(), credentials ? 20000 : 8000);
       source.textContent = 'Getting video details…';
       suggest();
       try {
-        const info = await fetchVideoDetails(id, controller.signal);
+        const info = await fetchVideoDetails(id, controller.signal, credentials);
         if (pending.get(row) !== controller) return;
         details.set(row, info);
         if (!edited.has(label)) label.value = info.label;
         if (!edited.has(category)) category.value = info.category;
-        source.textContent = info.channel ? 'Channel · ' + info.channel : '';
+        source.textContent = [info.channel && 'Channel · ' + info.channel,
+          info.bpm && `${info.bpm} BPM from ${info.bpmSource}`].filter(Boolean).join(' · ');
       } catch {
         if (pending.get(row) !== controller) return;
         const fallback = videoDetails('YouTube · ' + id, '');

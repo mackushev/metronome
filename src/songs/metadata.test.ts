@@ -117,3 +117,33 @@ it('recognizes topic channels, preserves meaningful parentheses and avoids inven
     title: 'Название', artist: 'Группа', category: 'Lesson',
   });
 });
+
+it.each([
+  ['Tempo: 132', 132], ['BPM = 95', 95], ['#100BPM', 100], ['90 beats per minute', 90],
+  ['Темп песни — 114', 114], ['Темп: 92 уд/мин', 92], ['♩ = 99,5', 100], ['135 бпм', 135],
+  ['Lesson 98% · 2025 · 2:04 · 4/4', undefined], ['Tempo: 01:45', undefined],
+  ['Tempo 80–120', undefined], ['90 / 120 bpm', undefined], ['501 BPM', undefined],
+  ['80 BPM, then 120 BPM', undefined], ['https://example.com/140bpm', undefined],
+])('recognizes explicit tempos and rejects ambiguous values in %s', (title, expected) => {
+  expect(videoDetails(title, '').bpm).toBe(expected);
+});
+
+it('gets tempo from the authenticated metadata route and leaves manual BPM edits alone', async () => {
+  editor.close();
+  editor = bindSongEditor({ save, cancel: vi.fn(), remove: vi.fn(),
+    credentials: () => async () => ({ idToken: 'test-user', appToken: 'test-app' }) });
+  editor.open();
+  request.mockResolvedValueOnce(Response.json({ items: [{ id, title: 'Band - One',
+    tempo: { bpm: 107, source: 'description' } }] }));
+  type('.video-url', url);
+  await vi.waitFor(() => expect(field('#song-bpm').value).toBe('107'));
+  expect(field('.video-source').textContent).toContain('107 BPM from description');
+  expect(request.mock.calls[0][0]).toMatch(/\/v1\/video$/);
+  expect(JSON.parse(request.mock.calls[0][1].body)).toEqual({ video: id });
+  type('#song-bpm', '96');
+  request.mockResolvedValueOnce(Response.json({ items: [{ id: 'example0002', title: 'Band - One',
+    tempo: { bpm: 88, source: 'tags' } }] }));
+  type('.video-url', 'youtu.be/example0002');
+  await vi.waitFor(() => expect(field('.video-source').textContent).toContain('88 BPM from tags'));
+  expect(field('#song-bpm').value).toBe('96');
+});

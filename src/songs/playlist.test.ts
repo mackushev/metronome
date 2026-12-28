@@ -107,6 +107,52 @@ function setup() {
   return { importer, cloud, request, destroy, songs, dialog };
 }
 
+it('offers a choice for a watch link with a playlist and leaves the song draft intact on preview', async () => {
+  const { importer, cloud, request, dialog } = setup();
+  const editor = bindSongEditor({ playlist: importer.open, save: vi.fn(), cancel: vi.fn(), remove: vi.fn() });
+  editor.open();
+  const url = document.querySelector<HTMLInputElement>('.video-url')!;
+  const watch = 'https://www.youtube.com/watch?v=' + id(2);
+  const mixed = watch + '&list=' + list + '&index=8';
+  function paste() {
+    const event = new Event('paste', { cancelable: true });
+    Object.defineProperty(event, 'clipboardData', { value: { getData: () => mixed } });
+    url.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    expect(dialog.open).toBe(true);
+    expect(dialog.querySelector<HTMLElement>('#playlist-choice')!.hidden).toBe(false);
+  }
+  paste();
+  expect(request).not.toHaveBeenCalled();
+  dialog.querySelector<HTMLButtonElement>('#playlist-entire')!.click();
+  await vi.waitFor(() => expect(dialog.querySelectorAll('.playlist-track')).toHaveLength(2));
+  expect(dialog.querySelector<HTMLInputElement>('#playlist-url')!.value).toBe(link);
+  expect(url.value).toBe('');
+  expect(cloud.importSongs).not.toHaveBeenCalled();
+  importer.dismiss();
+  paste();
+  dialog.querySelector<HTMLButtonElement>('#playlist-single')!.click();
+  expect(dialog.open).toBe(false);
+  expect(url.value).toBe(watch);
+  await vi.waitFor(() => expect(document.querySelector<HTMLInputElement>('#song-title')!.value).toBe('One'));
+  editor.close();
+});
+
+it('extracts only the list ID from watch links in the direct playlist dialog', async () => {
+  const { importer, cloud, dialog } = setup();
+  cloud.playlistTokens = tokens;
+  const fetchPage = vi.fn(async (_url: string, _options: RequestInit) => Response.json({ items: [] }));
+  vi.stubGlobal('fetch', fetchPage);
+  importer.open();
+  const input = dialog.querySelector<HTMLInputElement>('#playlist-url')!;
+  input.value = 'https://www.youtube.com/watch?v=' + id(2) + '&list=' + list;
+  dialog.querySelector<HTMLButtonElement>('#playlist-read')!.click();
+  await vi.waitFor(() => expect(fetchPage).toHaveBeenCalledOnce());
+  expect(JSON.parse(String(fetchPage.mock.calls[0][1].body))).toEqual({ list, pageToken: '' });
+  expect(input.value).toBe(link);
+  importer.dismiss();
+});
+
 it('opens a playlist pasted into Studio, previews before writing, splits and skips individual videos', async () => {
   const { importer, cloud, request, destroy, dialog } = setup();
   const editor = bindSongEditor({ playlist: importer.open, save: vi.fn(), cancel: vi.fn(), remove: vi.fn() });
@@ -209,3 +255,55 @@ it.each([[401, 'verify'], [429, 'limit'], [503, 'unavailable']] as const)(
     expect(cloud.importSongs).not.toHaveBeenCalled();
     importer.dismiss();
   });
+
+it('skips and restores a whole group in one click and never writes excluded songs', async () => {
+  const { importer, cloud, songs, dialog } = setup();
+  cloud.playlistTokens = tokens;
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({
+    items: [
+      { id: id(2), title: 'Example Band — One (Drumless)' },
+      { id: id(3), title: 'Example Band — One (Lesson)' },
+      { id: id(4), title: 'Example Band — Two' },
+    ],
+  })));
+  importer.open(link);
+  await vi.waitFor(() => expect(dialog.querySelectorAll('.playlist-song input[type=checkbox]')).toHaveLength(2));
+  const [existing, fresh] = dialog.querySelectorAll<HTMLInputElement>('.playlist-song input[type=checkbox]');
+  const save = dialog.querySelector<HTMLButtonElement>('#playlist-save')!;
+  const summary = dialog.querySelector('#playlist-summary')!;
+  expect(summary.textContent).toBe('3 videos · 1 new song · 1 updated');
+  existing.click();
+  expect(existing.checked).toBe(false);
+  expect(fresh.checked).toBe(true);
+  expect(dialog.querySelectorAll('.is-skipped .playlist-track')).toHaveLength(2);
+  expect(summary.textContent).toBe('1 video · 1 new song · 0 updated');
+  fresh.click();
+  expect(save.disabled).toBe(true);
+  save.click();
+  expect(cloud.importSongs).not.toHaveBeenCalled();
+  existing.click();
+  expect(summary.textContent).toBe('2 videos · 0 new songs · 1 updated');
+  expect(save.disabled).toBe(false);
+  existing.click();
+  fresh.click();
+  save.click();
+  await vi.waitFor(() => expect(dialog.textContent).toContain('Imported'));
+  expect(cloud.importSongs).toHaveBeenCalledWith('user', [
+    expect.objectContaining({ existing: false, song: expect.objectContaining({ title: 'Two' }) }),
+  ]);
+  expect(songs.get('saved')).toEqual(song);
+  importer.dismiss();
+});
+
+it('takes the tempo from a grouped version and recalculates it when the group changes', () => {
+  const versions = [track(2, 'Band — One'), track(3, 'Band — One (Drumless) | 103 BPM')];
+  const plan = planPlaylist(versions, new Map());
+  expect(changesFor(plan)[0].song.bpm).toBe(103);
+  plan.choices[1].target = '';
+  expect(changesFor(plan)[0].song.bpm).toBe(120);
+  const original = track(4, 'Band — One | 130 BPM');
+  const lesson = track(5, 'Band — One (Lesson) | 80 BPM');
+  expect(changesFor(planPlaylist([lesson, original], new Map()))[0].song.bpm).toBe(130);
+  const other = track(6, 'Example Band — One | 150 BPM');
+  expect(changesFor(planPlaylist([other], new Map([['saved', song]])))[0].song.bpm).toBe(105);
+});

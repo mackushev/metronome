@@ -1,6 +1,7 @@
-import { fetchVideoDetails, videoDetails } from './metadata';
+import { fetchVideoDetails, suggestedTempo, videoDetails } from './metadata';
 import { songId, videoId, type Song, type SongImport, type Video } from './model';
 import { playlistQueue } from './youtube';
+import { requestMetadata, type Credentials } from './youtube-api';
 
 export type Track = ReturnType<typeof videoDetails> & { id: string };
 export interface Playlist {
@@ -10,9 +11,6 @@ export interface Playlist {
 }
 
 type Progress = (text: string) => void;
-
-type Credentials = () => Promise<{ idToken: string; appToken: string }>;
-const endpoint = 'https://metronome-playlists.metronome-playlists.workers.dev/v1/playlist';
 
 export async function readPlaylist(list: string, screen: HTMLElement, signal: AbortSignal, progress: Progress,
   credentials?: Credentials) {
@@ -34,7 +32,7 @@ export async function readPlaylist(list: string, screen: HTMLElement, signal: Ab
     // Only send tokens to the fixed Worker URL. Failed checks or incomplete
     // responses must never silently switch to a partial player preview.
     signal.throwIfAborted();
-    const { idToken, appToken } = await credentials().catch(() => {
+    const tokens = await credentials().catch(() => {
       throw new Error('YouTube import could not verify your session. Check your connection and sign in again.');
     });
     let pageToken = '';
@@ -43,14 +41,10 @@ export async function readPlaylist(list: string, screen: HTMLElement, signal: Ab
       signal.throwIfAborted();
       if (pages.has(pageToken)) throw new Error('YouTube repeated a playlist page. Please retry.');
       pages.add(pageToken);
-      const response = await fetch(endpoint, {
-        method: 'POST', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
-        signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]),
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + idToken, 'X-Firebase-AppCheck': appToken },
-        body: JSON.stringify({ list, pageToken }),
-      });
+      const response = await requestMetadata({ list, pageToken }, tokens, signal);
       if (response.status === 401) throw new Error('YouTube import could not verify your session. Sign in again.');
       if (response.status === 429) throw new Error('YouTube import limit reached. Try again tomorrow.');
+      if (response.status === 502) throw new Error('YouTube did not return the playlist. Try Preview again in a moment.');
       if (response.status === 503) throw new Error('YouTube playlist import is temporarily unavailable.');
       if (!response.ok) throw new Error(`YouTube import failed (${response.status}). Check playlist access and retry.`);
       const page = await response.json();
@@ -62,7 +56,7 @@ export async function readPlaylist(list: string, screen: HTMLElement, signal: Ab
           result.unavailable++;
           continue;
         }
-        if (include(item.id)) result.tracks.push({ id: item.id, ...videoDetails(item.title, item.channel ?? '') });
+        if (include(item.id)) result.tracks.push({ id: item.id, ...videoDetails(item.title, item.channel ?? '', item.tempo) });
       }
       pageToken = page.nextPageToken ?? '';
       progress(`Read ${result.tracks.length} videos…`);
@@ -116,6 +110,7 @@ export interface Plan {
   choices: Choice[];
   targets: Map<string, Song>;
   existing: Set<string>;
+  excluded: Set<string>;
   known: number;
 }
 
@@ -167,7 +162,7 @@ export function planPlaylist(tracks: Track[], library: Map<string, Song>): Plan 
     assigned.set(track.id, id);
   }
   for (const track of fresh) choices.push({ track, target: assigned.get(track.id)! });
-  return { targets, choices, existing, known: tracks.length - fresh.length };
+  return { targets, choices, existing, excluded: new Set(), known: tracks.length - fresh.length };
 }
 
 export function newSong(track: Track): Song {
@@ -184,14 +179,20 @@ export function groups(plan: Plan) {
   return bySong;
 }
 
+export function groupTempo(choices: Choice[]) {
+  return suggestedTempo(choices.map(c => c.track));
+}
+
 export function changesFor(plan: Plan): SongImport[] {
   const changes: SongImport[] = [];
   for (const [id, choices] of groups(plan)) {
-    if (!id) continue;
+    if (!id || plan.excluded.has(id)) continue;
     const videos: Video[] = choices.map(({ track: { id, category, label } }) => ({ id, category, label }));
     const song = plan.targets.get(id)!;
     const primary = song.videos.length ? song.primary : Math.max(0, videos.findIndex(v => v.category === 'Original'));
-    changes.push({ id, existing: plan.existing.has(id), song: { ...song, videos, primary } });
+    const existing = plan.existing.has(id);
+    const bpm = existing ? song.bpm : groupTempo(choices)?.bpm ?? 120;
+    changes.push({ id, existing, song: { ...song, bpm, videos, primary } });
   }
   return changes;
 }
