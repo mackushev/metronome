@@ -27,6 +27,9 @@ const versions = () => [...el('song-version').querySelectorAll('button')];
 const songs = new Map<string, Song>();
 let account: (user: Account | null) => void;
 let snapshot: Parameters<SongCloud['watch']>[1];
+let orderSnapshot: Parameters<SongCloud['watchOrder']>[1];
+let orderError: Parameters<SongCloud['watchOrder']>[2];
+const saveOrder = vi.fn<SongCloud['saveOrder']>(async () => {});
 let rejectWatch: Parameters<SongCloud['watch']>[2];
 let attempts = 0;
 const checkAccess = vi.fn(async (_uid: string) => 'Auth OK · Sessions OK · Songs permission-denied');
@@ -68,6 +71,12 @@ beforeAll(async () => {
     watch: () => () => {}, login: vi.fn(), logout: vi.fn(), save: vi.fn(), remove: vi.fn(),
     songs: {
       checkAccess,
+      saveOrder,
+      watchOrder(_uid, next, error) {
+        orderSnapshot = next;
+        orderError = error;
+        return () => {};
+      },
       updatePractice, importSongs: vi.fn(),
       watch(_uid, next, error) {
         attempts++;
@@ -447,4 +456,72 @@ it('keeps browser loops until the song write succeeds and deduplicates previousl
     vi.stubGlobal('localStorage', storage);
     account(null);
   }
+});
+
+it('reorders songs by dragging and keyboard, preserving filtered slots, focus and Studio drafts', async () => {
+  click('mode-metronome');
+  account({ uid: 'user', label: 'User', photo: null });
+  click('mode-songs');
+  const library = new Map<string, Song>();
+  for (const id of ['c', 'a', 'b']) {
+    library.set(id, { title: id, artist: id === 'b' ? 'Other' : 'Band', bpm: 90,
+      notes: '', beats: 4, unit: 4, primary: 0, videos: [] });
+  }
+  snapshot(new Map(library), false);
+  const list = el('song-list');
+  const ids = () => [...list.querySelectorAll('button')].map(btn => btn.dataset.songId);
+  const grip = (index: number) => list.querySelectorAll<HTMLElement>('.song-grip')[index];
+  const move = (index: number, key: string) => grip(index).dispatchEvent(new KeyboardEvent('keydown', { key }));
+  expect(ids()).toEqual(['a', 'b', 'c']);
+  list.getBoundingClientRect = () => new DOMRect(0, 100, 500, 210);
+  [...list.children].forEach((row, i) => row.getBoundingClientRect = () => new DOMRect(0, 100 + 70 * i, 500, 62));
+  const pointer = (type: string, y: number) => grip(0).dispatchEvent(new PointerEvent(type, {
+    bubbles: true, clientY: y, pointerId: 1, pointerType: 'touch', button: 0,
+  }));
+  pointer('pointerdown', 130);
+  pointer('pointermove', 270);
+  expect(list.lastElementChild?.getAttribute('data-drop')).toBe('after');
+  pointer('pointercancel', 270);
+  expect(saveOrder).not.toHaveBeenCalled();
+  pointer('pointerdown', 130);
+  pointer('pointermove', 270);
+  pointer('pointerup', 270);
+  expect(ids()).toEqual(['b', 'c', 'a']);
+  expect(saveOrder).toHaveBeenLastCalledWith('user', ['b', 'c', 'a']);
+  expect(el('song-detail').hidden).toBe(true);
+  expect(document.activeElement).toBe(grip(2));
+  orderSnapshot(['a', 'b', 'c']);
+  field('song-search').value = 'Band';
+  field('song-search').dispatchEvent(new Event('input'));
+  expect(ids()).toEqual(['a', 'c']);
+  move(1, 'ArrowUp');
+  expect(ids()).toEqual(['c', 'a']);
+  expect(saveOrder).toHaveBeenLastCalledWith('user', ['c', 'b', 'a']);
+  field('song-search').value = '';
+  field('song-search').dispatchEvent(new Event('input'));
+  const added = new Map(library).set('new', { ...library.get('a')!, title: '000' });
+  snapshot(added, false);
+  expect(ids()).toEqual(['c', 'b', 'a', 'new']);
+  added.delete('b');
+  snapshot(added, false);
+  expect(ids()).toEqual(['c', 'a', 'new']);
+  click('open-studio');
+  list.querySelector('button')!.click();
+  field('song-title').value = 'Unsaved changes';
+  field('song-title').dispatchEvent(new Event('input', { bubbles: true }));
+  move(0, 'End');
+  expect(ids()).toEqual(['a', 'new', 'c']);
+  expect(field('song-title').value).toBe('Unsaved changes');
+  await Promise.resolve();
+  orderError({ code: 'permission-denied' });
+  move(2, 'Home');
+  expect(el('song-order-status').textContent).toContain('browser only');
+  expect(ids()).toEqual(['c', 'a', 'new']);
+  const stale = orderSnapshot;
+  account({ uid: 'another', label: 'Another', photo: null });
+  snapshot(added, false);
+  stale(['c', 'a', 'new']);
+  expect(ids()).toEqual(['new', 'a', 'c']);
+  expect(el('song-order-status').textContent).toBe('');
+  account(null);
 });

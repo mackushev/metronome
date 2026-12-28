@@ -87,7 +87,15 @@ export function createCloud(config: FirebaseOptions): PracticeCloud {
 
 export function songCloud(db: Firestore): SongCloud {
   const songs = (uid: string) => collection(db, 'users', uid, 'songs');
+  const order = (uid: string) => doc(db, 'users', uid, 'settings', 'songOrder');
   return {
+    watchOrder(uid, next, error) {
+      return onSnapshot(order(uid), snapshot => {
+        const ids = snapshot.data()?.ids;
+        next(Array.isArray(ids) ? ids.filter(id => typeof id === 'string') : []);
+      }, error);
+    },
+    saveOrder: (uid, ids) => setDoc(order(uid), { ids }),
     watch(uid, next, error) {
       return onSnapshot(songs(uid), { includeMetadataChanges: true }, snapshot => {
         const data = new Map<string, Song>();

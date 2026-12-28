@@ -41,6 +41,15 @@ enter a title. Valid tempos are 20–300 BPM and meters are 1–16 beats over
 Firestore stores one document per song at
 `users/{uid}/songs/{songId}` with video IDs and labels. Media stays on
 YouTube. Selecting a video loads its embedded player over the network.
+
+Drag the dotted handle on the right of a song in **Songs** or **Studio**
+to reorder it. With the handle focused, use ↑, ↓, Home or End. Filtering
+keeps hidden songs in their original positions. Songs start in alphabetical
+order. After the first move, new songs appear after the saved list.
+The order syncs through `users/{uid}/settings/songOrder`. If Firestore
+denies access, the browser keeps a local copy. After publishing the rules,
+reload the page and move a song to sync that order.
+
 Drag **Speed** or use **−5%** and **+5%** between 70% and 110%. Use **↺** to return to 100%.
 If YouTube rounds or declines a speed, the slider shows the confirmed
 playback speed and explains the difference.
@@ -237,7 +246,7 @@ Pushes to `main` are deployed to GitHub Pages automatically
 
 **Upgrading an existing project:** publish the updated [firestore.rules](firestore.rules)
 before deploying Songs. Older rules may deny the song collection or reject
-the optional `loops` and `grooves` maps on each song.
+the optional `loops` and `grooves` maps or the private song order document.
 Existing session records need no migration.
 
 To check sync, sign in on two browsers with the same account. Start a session

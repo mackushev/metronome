@@ -5,6 +5,7 @@ import { bindGrooves } from './grooves';
 import { bindPlayer } from '../songs/youtube';
 import { bindPlaylist } from './playlist';
 import { bindSongEditor } from './song-editor';
+import { bindSongOrder } from './song-order';
 
 const retryDelays = [5000, 15000, 45000];
 
@@ -43,6 +44,7 @@ export function bindSongs(log: PracticeLog, actions: {
   const detail = el('song-detail');
   const back = el('song-back');
   const list = el('song-list');
+  const order = bindSongOrder(list, renderList);
   const page = document.scrollingElement ?? document.documentElement;
   const prompt = el('song-prompt');
   const search = document.querySelector<HTMLInputElement>('#song-search')!;
@@ -141,11 +143,11 @@ export function bindSongs(log: PracticeLog, actions: {
     prompt.hidden = !!current || creating || (!editing && songs.size > 0);
     if (!detail.hidden) return;
     const query = search.value.trim().toLowerCase();
+    const focus = (document.activeElement as HTMLElement | null)?.dataset.moveSong;
+    const top = list.scrollTop;
+    const { matches, append } = order.arrange(songs, query);
     list.replaceChildren();
-    const matches = [...songs.entries()]
-      .filter(([, song]) => (song.title + ' ' + song.artist).toLowerCase().includes(query))
-      .sort(([, a], [, b]) => a.title.localeCompare(b.title) || a.artist.localeCompare(b.artist));
-    for (const [id, song] of matches) {
+    for (const [index, [id, song]] of matches.entries()) {
       const row = document.createElement('button');
       row.dataset.songId = id;
       row.setAttribute('aria-current', String(id === selected));
@@ -159,8 +161,10 @@ export function bindSongs(log: PracticeLog, actions: {
         if (!editing) listPosition = { id, top: list.scrollTop, pageTop: page.scrollTop };
         select(id);
       };
-      list.append(row);
+      append(row, index);
+      if (id === focus) list.lastElementChild?.querySelector<HTMLElement>('.song-grip')?.focus({ preventScroll: true });
     }
+    list.scrollTop = top;
     if (!matches.length && loaded) {
       list.textContent = songs.size ? 'No songs match your search.' : 'Your library is empty.';
     }
@@ -285,6 +289,7 @@ export function bindSongs(log: PracticeLog, actions: {
     body.inert = false;
     listPosition = undefined;
     search.value = '';
+    order.connect(uid, log.songs);
     select(null);
     listen();
   }

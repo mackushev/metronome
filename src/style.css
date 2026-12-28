@@ -2652,8 +2652,30 @@ body {
 #song-index[hidden] ~ #song-editor { grid-column: 1 / -1; width: min(100%, 600px); justify-self: center; }
 #song-intro { margin: 0; color: var(--dim); line-height: 1.5; }
 #library button:disabled { opacity: 0.55; cursor: default; }
-#song-list { gap: 8px; max-height: 65dvh; overflow-y: auto; }
-#song-list button { display: grid; gap: 4px; text-align: left; }
+#song-list { grid-template-columns: minmax(0, 1fr); gap: 8px; max-height: 65dvh; overflow-y: auto; }
+.song-row { position: relative; display: flex; align-items: stretch; gap: 4px; }
+#song-list button { display: grid; flex: 1; gap: 4px; text-align: left; overflow-wrap: anywhere; }
+.song-grip {
+  display: grid; place-items: center; width: 40px; flex: none; color: var(--dim);
+  border-radius: var(--control-radius); cursor: grab; touch-action: none; user-select: none;
+}
+.song-grip::before {
+  content: ''; width: 14px; height: 21px;
+  background: radial-gradient(circle, currentColor 1.6px, transparent 2px) 0 0 / 7px 7px;
+}
+.song-grip:hover, .song-grip:focus-visible, .dragging .song-grip { background: var(--panel); color: var(--accent); }
+#library .song-grip:focus-visible { outline-offset: -2px; }
+.song-row.dragging { z-index: 1; opacity: .8; box-shadow: var(--popup-shadow); }
+.song-row.dragging .song-grip { cursor: grabbing; }
+.song-row[data-drop]::after {
+  content: ''; position: absolute; inset-inline: 0; height: 3px; background: var(--accent); z-index: 2;
+}
+.song-row[data-drop=before]::after { top: -4px; }
+.song-row[data-drop=after]::after { bottom: -4px; }
+.song-row:first-child[data-drop=before]::after { top: 0; }
+.song-row:last-child[data-drop=after]::after { bottom: 0; }
+#song-order-status:empty { display: none; }
+#song-order-status { color: var(--dim); }
 #song-list span { font-size: 13px; font-weight: 400; color: var(--dim); }
 #song-by { margin-top: 2px; }
 .song-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }

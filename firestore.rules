@@ -1,6 +1,15 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    match /users/{uid}/settings/songOrder {
+      function owner() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+      allow get: if owner();
+      allow create, update: if owner()
+        && request.resource.data.keys().hasOnly(['ids'])
+        && request.resource.data.ids is list;
+    }
     match /users/{uid}/songs/{songId} {
       function owner() {
         return request.auth != null && request.auth.uid == uid;

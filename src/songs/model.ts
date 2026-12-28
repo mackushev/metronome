@@ -42,6 +42,8 @@ export function songId() {
 }
 
 export interface SongCloud {
+  watchOrder(uid: string, next: (ids: string[]) => void, error: (reason: unknown) => void): () => void;
+  saveOrder(uid: string, ids: string[]): Promise<void>;
   updatePractice(uid: string, id: string, patch: PracticePatch): Promise<void>;
   playlistTokens?(uid: string): Promise<{ idToken: string; appToken: string }>;
   importSongs(uid: string, changes: SongImport[]): Promise<void>;

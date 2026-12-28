@@ -105,7 +105,10 @@ function setup() {
       setPlaybackRate = vi.fn();
     },
   };
-  const cloud: SongCloud = { watch: vi.fn(), updatePractice: vi.fn(), importSongs: vi.fn(async () => {}), save: vi.fn(), remove: vi.fn() };
+  const cloud: SongCloud = {
+    watch: vi.fn(), watchOrder: vi.fn(), saveOrder: vi.fn(), updatePractice: vi.fn(),
+    importSongs: vi.fn(async () => {}), save: vi.fn(), remove: vi.fn(),
+  };
   const songs = new Map([['saved', song]]);
   const importer = bindPlaylist(() => ({ uid: 'user', cloud, songs }));
   return { importer, cloud, request, destroy, songs, dialog };
