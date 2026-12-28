@@ -25,9 +25,14 @@ export function stripVersion(text: string) {
   return clean || text;
 }
 
-function credits(text: string, channel: string) {
-  // A teaching or cover label between the song and artist acts as a separator.
-  const lesson = text.match(/^(?:как (?:играть|сыграть)|how to play)\s+(.+?)\s+[-–—|]\s+(?:урок[^|–—-]*|drum lesson[^|–—-]*)\s+[-–—|]\s+(.+)$/i);
+function credits(raw: string, channel: string) {
+  // Localized YouTube titles can put the artist after the lesson marker.
+  // Read that credit before removing trailing version descriptions.
+  const lesson = raw.match(/^(?:как (?:играть|сыграть)|how to play)\s+(.+?)\s+[-–—|]\s+(?:урок|разбор|(?:drums?\s+)?(?:lesson|tutorial))[^|–—-]*\s+[-–—|]\s+(.+?)(?:\s+[|•]\s+.*)?$/i);
+  const text = raw
+    .replace(/\s+[|•]\s+.*$/, '')
+    .replace(/\s+[-–—]\s+(?:(?:drum[s]?\s*)?(?:cover|lesson|tutorial)|drumless|official (?:music )?video|разбор|кавер).*$/i, '')
+    .replace(/\s+[-–—|]\s*$/, '').trim();
   const cover = text.match(/^([^-–—|]+?)\s+drums? (?:cover|tutorial|lesson)\s+(?:by\s+)?([^|–—-]+)$/i);
   const quoted = text.match(/["“«]([^"”»]+)["”»]\s+by\s+(.+)$/i);
   const named = lesson ?? quoted ?? (cover && !/^(?:with|by|on|featuring|ft\.?|\/)/i.test(cover[2]) ? cover : null);
@@ -52,10 +57,7 @@ export function videoDetails(rawTitle: string, channel: string, hint?: TempoHint
       categoryOf(part) !== 'Original' || /\b(official|video|audio|lyrics?|remaster(?:ed)?|hd|4k)\b/i.test(part) ||
         notation.test(part) || tempoMarker.test(part) || meter.test(part) ? '' : whole)
     .replace(tempoMarker, '').replace(meter, '')
-    .replace(/\s+[★☆]\s+(?:free\s+)?(?:video\s+)?drum lesson.*$/i, '')
-    .replace(/\s+[|•]\s+.*$/, '')
-    .replace(/\s+[-–—]\s+(?:(?:drum[s]?\s*)?(?:cover|lesson|tutorial)|drumless|official (?:music )?video|разбор|кавер).*$/i, '')
-    .replace(/\s+[-–—|]\s*$/, '').trim();
+    .replace(/\s+[★☆]\s+(?:free\s+)?(?:video\s+)?drum lesson.*$/i, '').trim();
   const credit = credits(clean || label, channel);
   return {
     label, category, channel: channel.trim().slice(0, 200),

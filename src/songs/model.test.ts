@@ -1,10 +1,29 @@
 import { describe, expect, it } from 'vitest';
-import { parseSong, youtubeId, type Song } from './model';
+import { grooveUrl, newPracticeId, parseSong, youtubeId, type Song } from './model';
 
 const song: Song = { title: 'Test', artist: '', notes: '', bpm: 99, beats: 7, unit: 8, videos: [], primary: 0 };
 const id = 'aB-cD_12345';
 
 describe('song cards', () => {
+  it('accepts only direct Groove Scribe links, preserving their encoded query', () => {
+    const query = '?Title=Practice+one&TimeSig=4%2F4&Tempo=90';
+    const groove = 'https://www.mikeslessons.com/groove/' + query;
+    expect(grooveUrl('mikeslessons.com/groove' + query)).toBe(groove);
+    const key = newPracticeId();
+    const loop = { video: id, a: 1.1, b: 1.3, groove };
+    expect(parseSong({ ...song, grooves: { [key]: groove }, loops: { [key]: loop } })).toBeTruthy();
+    for (const bad of ['javascript:alert(1)', 'https://mikeslessons.com.evil.example/groove/',
+      'https://user@mikeslessons.com/groove/', 'https://mikeslessons.com/other', 'ftp://mikeslessons.com/groove/']) {
+      expect(grooveUrl(bad)).toBeNull();
+      expect(parseSong({ ...song, grooves: { [key]: bad } })).toBeNull();
+      expect(parseSong({ ...song, loops: { [key]: { ...loop, groove: bad } } })).toBeNull();
+    }
+    for (const patch of [{ a: -1 }, { b: 1.2 }, { b: Infinity }, { video: 'invalid' }]) {
+      expect(parseSong({ ...song, loops: { [key]: { ...loop, ...patch } } })).toBeNull();
+    }
+    expect(parseSong({ ...song, loops: { 'key.with.dots': loop } })).toBeNull();
+  });
+
   it('accepts video permalinks and discards tracking parameters', () => {
     for (const link of [
       `https://www.youtube.com/watch?list=X&v=${id}&index=2`,

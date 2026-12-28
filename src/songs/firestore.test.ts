@@ -3,7 +3,7 @@ import { deleteApp, initializeApp } from 'firebase/app';
 import { connectFirestoreEmulator, getFirestore, collection, getDocs } from 'firebase/firestore';
 import { expect, it, vi } from 'vitest';
 import { songCloud } from '../practice/firebase';
-import type { Song } from './model';
+import { newPracticeId, type Song } from './model';
 
 it.skipIf(!process.env.METRONOME_EMULATOR_PORT)('syncs private songs through the actual Firestore adapter', async () => {
   const uid = randomUUID();
@@ -35,8 +35,9 @@ it.skipIf(!process.env.METRONOME_EMULATOR_PORT)('syncs private songs through the
       await expect(songCloud(db).save(uid, id, song)).rejects.toMatchObject(denied);
       await expect(songCloud(db).remove(uid, id)).rejects.toMatchObject(denied);
     }
-    for (const patch of [{ bpm: 301 }, { unit: 5 }, { primary: 1 }, { extra: 'unexpected' }]) {
-      await expect(desktop.save(uid, id, { ...song, ...patch })).rejects.toMatchObject(denied);
+    for (const patch of [{ bpm: 301 }, { unit: 5 }, { primary: 1 }, { extra: 'unexpected' },
+      { loops: [] }, { grooves: 'invalid' }]) {
+      await expect(desktop.save(uid, id, { ...song, ...patch } as Song)).rejects.toMatchObject(denied);
     }
     const imported = { ...updated, notes: 'stale', bpm: 140, videos: [
       ...updated.videos, { ...updated.videos[0], id: 'example0003' },
@@ -50,7 +51,28 @@ it.skipIf(!process.env.METRONOME_EMULATOR_PORT)('syncs private songs through the
     await desktop.importSongs(uid, [{ id, existing: true, song: imported }]);
     await vi.waitFor(() => expect(copy.get(id)).toEqual({ ...updated, notes: 'current', videos: imported.videos }));
     expect(copy.get(newId)).toEqual(updated);
+    const groove = 'https://www.mikeslessons.com/groove/?Title=Practice';
+    const first = newPracticeId(), second = newPracticeId(), link = newPracticeId();
+    const loop = { video: updated.videos[1].id, a: 10, b: 12, groove };
+    const other = { video: updated.videos[0].id, a: 0, b: 5 };
+    await Promise.all([
+      desktop.updatePractice(uid, id, { loops: { [first]: loop }, grooves: { [link]: groove } }),
+      phone.updatePractice(uid, id, { loops: { [second]: other } }),
+    ]);
+    await desktop.save(uid, id, { ...updated, title: 'Renamed' });
+    await desktop.importSongs(uid, [{ id, existing: true, song: imported }]);
+    await vi.waitFor(() => expect(copy.get(id)).toMatchObject({
+      title: 'Renamed', loops: { [first]: loop, [second]: other }, grooves: { [link]: groove },
+      videos: imported.videos,
+    }));
+    for (const db of databases.slice(2)) {
+      await expect(songCloud(db).updatePractice(uid, id, { loops: { [first]: null } })).rejects.toMatchObject(denied);
+    }
+    await phone.updatePractice(uid, id, { loops: { [first]: null }, grooves: { [link]: null } });
+    await vi.waitFor(() => expect(copy.get(id)?.loops).toEqual({ [second]: other }));
+    expect(copy.get(id)?.grooves).toEqual({});
     await desktop.remove(uid, newId);
+    await expect(desktop.updatePractice(uid, newId, { loops: { [first]: loop } })).rejects.toThrow();
     await expect(desktop.importSongs(uid, [{ id: newId, existing: true, song: updated }])).rejects.toThrow();
     await desktop.remove(uid, id);
     await vi.waitFor(() => expect(copy.size).toBe(0));

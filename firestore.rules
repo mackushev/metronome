@@ -6,7 +6,9 @@ service cloud.firestore {
         return request.auth != null && request.auth.uid == uid;
       }
       function validSong(s) {
-        return s.keys().hasOnly(['title', 'artist', 'notes', 'bpm', 'beats', 'unit', 'videos', 'primary'])
+        return s.keys().hasOnly(['title', 'artist', 'notes', 'bpm', 'beats', 'unit', 'videos', 'primary', 'loops', 'grooves'])
+          && (!('loops' in s) || s.loops is map)
+          && (!('grooves' in s) || s.grooves is map)
           && s.title is string && s.title.size() > 0 && s.title.size() <= 200
           && s.artist is string && s.artist.size() <= 200
           && s.notes is string && s.notes.size() <= 10000

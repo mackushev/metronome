@@ -1,3 +1,4 @@
+import type { LoopActions } from './loops';
 import { bindTransport, type VideoTransport } from './transport';
 
 interface Player extends VideoTransport {
@@ -50,7 +51,7 @@ function loadApi() {
   });
 }
 
-export function bindPlayer(onPlay: () => void) {
+export function bindPlayer(onPlay: () => void, actions: LoopActions) {
   const screen = document.getElementById('song-screen')!;
   const speed = document.querySelector<HTMLInputElement>('#song-speed')!;
   const value = document.querySelector<HTMLOutputElement>('#song-speed-value')!;
@@ -58,7 +59,7 @@ export function bindPlayer(onPlay: () => void) {
   const note = document.getElementById('song-speed-note')!;
   const slower = document.querySelector<HTMLButtonElement>('#song-slower')!;
   const faster = document.querySelector<HTMLButtonElement>('#song-faster')!;
-  const transport = bindTransport();
+  const transport = bindTransport(actions);
   let player: Player | undefined;
   let generation = 0;
   let timeout: number;
@@ -146,7 +147,7 @@ export function bindPlayer(onPlay: () => void) {
             if (current !== generation) return;
             window.clearTimeout(timeout);
             ready = true;
-            transport.attach(player);
+            transport.attach(player, id);
             syncSpeed();
           },
           onPlaybackRateChange() {
@@ -167,7 +168,7 @@ export function bindPlayer(onPlay: () => void) {
     } catch { fail(unavailable); }
   }
   return {
-    show, clear, toggle: transport.toggle,
+    show, clear, toggle: transport.toggle, syncLoops: transport.syncLoops,
     get active() { return transport.active; },
     pause() { if (ready) player?.pauseVideo(); },
   };

@@ -105,7 +105,7 @@ function setup() {
       setPlaybackRate = vi.fn();
     },
   };
-  const cloud: SongCloud = { watch: vi.fn(), importSongs: vi.fn(async () => {}), save: vi.fn(), remove: vi.fn() };
+  const cloud: SongCloud = { watch: vi.fn(), updatePractice: vi.fn(), importSongs: vi.fn(async () => {}), save: vi.fn(), remove: vi.fn() };
   const songs = new Map([['saved', song]]);
   const importer = bindPlaylist(() => ({ uid: 'user', cloud, songs }));
   return { importer, cloud, request, destroy, songs, dialog };
@@ -385,4 +385,29 @@ it('matches a reversed cover credit to a saved title with or without the artist'
   existing.set('correct', { ...song, title, artist: 'Living Colour' });
   const corrected = changesFor(planPlaylist([cover, score], existing));
   expect(corrected.map(c => c.id)).toEqual(['correct']);
+});
+
+it.each([
+  'How to play Smells Like Teen Spirit - Drum Lesson - Nirvana',
+  'Как играть Smells Like Teen Spirit — Урок игры на барабанах — Nirvana',
+  'How to play Smells Like Teen Spirit | Drum Tutorial | Nirvana',
+])('keeps the performer after the lesson marker in %s', label => {
+  const cover = track(1, 'Smells Like Teen Spirit - NIRVANA  Drum Cover');
+  const lesson = track(2, label);
+  const title = 'Smells Like Teen Spirit';
+  expect(lesson).toMatchObject({ title, artist: 'Nirvana', category: 'Lesson', label });
+  for (const versions of [[cover, lesson], [lesson, cover]]) {
+    const changes = changesFor(planPlaylist(versions, new Map()));
+    expect(changes).toHaveLength(1);
+    expect(changes[0].song).toMatchObject({ title, artist: 'Nirvana' });
+    expect(changes[0].song.videos.map(v => v.id)).toEqual(versions.map(v => v.id));
+    const [old, fresh] = versions;
+    const saved = { ...song, title: old === cover ? 'NIRVANA' : title, artist: old === cover ? title : '',
+      videos: [{ id: old.id, category: old.category, label: old.label }] };
+    for (const input of [versions, [fresh]]) {
+      const additions = changesFor(planPlaylist(input, new Map([['saved', saved]])));
+      expect(additions).toHaveLength(1);
+      expect(additions[0]).toMatchObject({ existing: true, id: 'saved', song: { videos: [{ id: fresh.id }] } });
+    }
+  }
 });

@@ -34,6 +34,7 @@ const save = vi.fn(async (_user: string, id: string, song: Song) => {
   songs.set(id, song);
   snapshot(new Map(songs), false);
 });
+const updatePractice = vi.fn<SongCloud['updatePractice']>(async () => {});
 const desktop = { matches: true, addEventListener: vi.fn() };
 const playerEvents: ConstructorParameters<NonNullable<Window['YT']>['Player']>[1][] = [];
 const destroy = vi.fn();
@@ -66,7 +67,7 @@ beforeAll(async () => {
     watch: () => () => {}, login: vi.fn(), logout: vi.fn(), save: vi.fn(), remove: vi.fn(),
     songs: {
       checkAccess,
-      importSongs: vi.fn(),
+      updatePractice, importSongs: vi.fn(),
       watch(_uid, next, error) {
         attempts++;
         rejectWatch = error;
@@ -124,6 +125,9 @@ it('navigates from guest to Studio, creates a song with two lessons, rehearses a
   expect(el('song-list').querySelector('b')).toBeNull();
   click('open-songs');
   await Promise.resolve();
+  expect(el('song-back').hidden).toBe(false);
+  expect(el('song-index').hidden).toBe(true);
+  expect(el('library-body').classList.contains('has-song')).toBe(true);
   expect(playerEvents[0].videoId).toBe('example0002');
   playerEvents[0].events.onReady();
   expect(field('song-speed').disabled).toBe(false);
@@ -177,13 +181,29 @@ it('navigates from guest to Studio, creates a song with two lessons, rehearses a
   expect(el('song-metronome').title).toContain('130 BPM');
   const single = { ...song, title: 'Single version', primary: 0, videos: song.videos.slice(0, 1) };
   snapshot(new Map(songs).set('single', single), false);
-  el('song-list').querySelector<HTMLButtonElement>('button[aria-current=false]')!.click();
+  click('song-back');
+  expect(el('song-index').hidden).toBe(false);
+  expect(el('song-back').hidden).toBe(true);
+  expect(el('song-detail').hidden).toBe(true);
+  expect(field('song-search').value).toBe('ARTIST');
+  expect(document.activeElement?.textContent).toContain(song.title);
+  el('song-list').scrollTop = 100;
+  document.documentElement.scrollTop = 250;
+  el('song-list').querySelector<HTMLButtonElement>('[data-song-id="single"]')!.click();
   await Promise.resolve();
+  expect(document.documentElement.scrollTop).toBe(0);
+  expect(el('song-index').hidden).toBe(true);
+  expect(document.activeElement).toBe(el('song-back'));
   expect(el('song-version').hidden).toBe(true);
   expect(versions()).toHaveLength(0);
   expect(el('song-media').hidden).toBe(false);
   expect(playerEvents.at(-1)?.videoId).toBe('example0001');
-  el('song-list').querySelector<HTMLButtonElement>('button[aria-current=false]')!.click();
+  el('song-list').scrollTop = 0;
+  click('song-back');
+  expect(el('song-list').scrollTop).toBe(100);
+  expect(document.documentElement.scrollTop).toBe(250);
+  expect(document.activeElement?.textContent).toContain(single.title);
+  el('song-list').querySelector<HTMLButtonElement>('button:not([data-song-id="single"])')!.click();
   expect(el('song-version').hidden).toBe(false);
   expect(versions()[1].getAttribute('aria-pressed')).toBe('true');
   const variants = (['Original', 'Drumless', 'Lesson'] as const).map((category, i) =>
@@ -192,6 +212,9 @@ it('navigates from guest to Studio, creates a song with two lessons, rehearses a
   expect(versions().map(v => v.textContent)).toEqual(['Original', 'Drumless', 'Lesson']);
   snapshot(new Map(songs), false);
   click('open-studio');
+  expect(el('song-index').hidden).toBe(false);
+  expect(el('song-back').hidden).toBe(true);
+  expect(el('library-body').classList.contains('is-studio')).toBe(true);
   videos()[1].querySelector('button')!.click();
   expect(videos()[0].querySelector('input:checked')).not.toBeNull();
   videos()[0].querySelector('button')!.click();
@@ -200,6 +223,8 @@ it('navigates from guest to Studio, creates a song with two lessons, rehearses a
   await Promise.resolve();
   click('open-songs');
   expect(el('song-media').hidden).toBe(true);
+  expect(el('song-index').hidden).toBe(true);
+  expect(el('song-back').hidden).toBe(false);
   click('open-studio');
   click('song-delete');
   await vi.waitFor(() => expect(songs.size).toBe(0));
@@ -231,6 +256,21 @@ it('keeps direct Studio navigation read-only on a phone', () => {
   window.dispatchEvent(new PopStateEvent('popstate', { state: { mode: 'studio' } }));
   expect(el('library-heading').textContent).toBe('Songs');
   expect(el('open-studio').hidden && el('song-new').hidden && el('song-editor').hidden).toBe(true);
+  const song: Song = {
+    title: 'On mobile', artist: 'Band', bpm: 90, notes: '', beats: 4, unit: 4, primary: 0,
+    videos: [{ id: 'example0003', category: 'Original', label: 'Studio' }],
+  };
+  snapshot(new Map([['mobile', song]]), false);
+  el('song-list').querySelector('button')!.click();
+  expect(el('library-body').classList.contains('is-studio')).toBe(false);
+  expect(el('song-index').hidden).toBe(true);
+  expect(el('song-back').hidden).toBe(false);
+  expect(el('song-media').hidden).toBe(false);
+  click('song-back');
+  expect(el('song-index').hidden).toBe(false);
+  expect(el('song-detail').hidden).toBe(true);
+  expect(document.activeElement?.textContent).toContain(song.title);
+  snapshot(new Map(songs), false);
 });
 
 it('recovers after a rules change and cancels pending retries on sign-out', async () => {
@@ -265,5 +305,112 @@ it('recovers after a rules change and cancels pending retries on sign-out', asyn
     expect(el('library-body').hidden).toBe(true);
   } finally {
     vi.useRealTimers();
+  }
+});
+
+it('syncs practice changes without resetting playback and opens a song or loop groove separately', async () => {
+  click('mode-metronome');
+  account({ uid: 'user', label: 'User', photo: null });
+  click('mode-songs');
+  const dialog = el('groove-dialog') as HTMLDialogElement;
+  dialog.showModal = () => { dialog.open = true; };
+  dialog.close = () => { dialog.open = false; };
+  const song: Song = {
+    title: 'Practice', artist: '', bpm: 90, notes: '', beats: 4, unit: 4, primary: 0,
+    videos: [{ id: 'example0004', category: 'Original', label: '' }],
+  };
+  const sync = () => snapshot(new Map([['practice', { ...song }]]), false);
+  sync();
+  el('song-list').querySelector('button')!.click();
+  await Promise.resolve();
+  playerEvents.at(-1)!.events.onReady();
+  const count = playerEvents.length;
+  click('loop-mark');
+  field('song-seek').value = '10';
+  field('song-seek').dispatchEvent(new Event('change'));
+  click('loop-mark');
+  const [user, id, patch] = updatePractice.mock.calls.at(-1)!;
+  expect([user, id]).toEqual(['user', 'practice']);
+  const [key, loop] = Object.entries(patch.loops!)[0];
+  expect(loop).toEqual({ video: 'example0004', a: 0, b: 10 });
+  song.loops = { [key]: loop! };
+  sync();
+  const url = 'https://www.mikeslessons.com/groove/?Title=Practice&Tempo=90';
+  const loopLink = () => el('loop-list').querySelector<HTMLButtonElement>('button:nth-child(2)')!;
+  loopLink().click();
+  expect(dialog.open).toBe(true);
+  field('groove-links').value = url;
+  click('groove-save');
+  expect(dialog.open).toBe(false);
+  expect(updatePractice).toHaveBeenLastCalledWith(user, id, { loops: { [key]: { ...loop, groove: url } } });
+  song.loops = { [key]: { ...loop!, groove: url } };
+  sync();
+  click('groove-add');
+  field('groove-links').value = 'https://other.example/groove/';
+  click('groove-save');
+  expect(dialog.open).toBe(true);
+  field('groove-links').value = [url, url, url + '0'].join('\n');
+  field('groove-links').dispatchEvent(new Event('input'));
+  click('groove-save');
+  const added = updatePractice.mock.calls.at(-1)![2].grooves!;
+  expect(Object.values(added)).toEqual([url, url + '0']);
+  song.grooves = added as Record<string, string>;
+  sync();
+  expect(el('groove-list').textContent).toContain('Practice · 90 BPM');
+  expect(el('loop-trim').hidden).toBe(false);
+  expect(playerEvents).toHaveLength(count);
+  const popup = { opener: window, location: { replace: vi.fn() } };
+  const open = vi.spyOn(window, 'open').mockReturnValueOnce(popup as unknown as Window).mockReturnValue(null);
+  pause.mockClear();
+  loopLink().click();
+  expect(pause).toHaveBeenCalledOnce();
+  expect(popup.opener).toBeNull();
+  expect(popup.location.replace).toHaveBeenCalledWith(url);
+  el('groove-list').querySelector('button')!.click();
+  expect(el('groove-fallback').hidden).toBe(false);
+  expect(el('loop-trim').hidden).toBe(false);
+  open.mockRestore();
+  el('loop-list').querySelector<HTMLButtonElement>('button:nth-child(3)')!.click();
+  click('groove-unlink');
+  expect(updatePractice).toHaveBeenLastCalledWith(user, id, { loops: { [key]: loop } });
+  updatePractice.mockRejectedValueOnce({ code: 'permission-denied' });
+  click('loop-b-plus');
+  await vi.waitFor(() => expect(el('practice-status').textContent).toContain('permission-denied'));
+  expect(el('loop-b').textContent).toBe('0:10.0');
+  click('song-back');
+  expect(el('groove-list').childElementCount).toBe(0);
+  account(null);
+});
+
+it('keeps browser loops until the song write succeeds and deduplicates previously synced bounds', async () => {
+  click('mode-metronome');
+  account({ uid: 'user', label: 'User', photo: null });
+  click('mode-songs');
+  const video = 'example0005';
+  const key = 'metronome.loops.v1:user:' + video;
+  const removeItem = vi.fn();
+  const storage = globalThis.localStorage;
+  vi.stubGlobal('localStorage', {
+    getItem: (id: string) => id === key ? JSON.stringify([{ a: 1, b: 3 }, { a: 4, b: 8 }]) : null,
+    setItem: vi.fn(), removeItem,
+  });
+  try {
+    const song: Song = {
+      title: 'Local', artist: '', bpm: 90, notes: '', beats: 4, unit: 4, primary: 0,
+      videos: [{ id: video, category: 'Original', label: '' }],
+      loops: { first: { video, a: 1, b: 3 } },
+    };
+    snapshot(new Map([['local', song]]), false);
+    updatePractice.mockRejectedValueOnce({ code: 'permission-denied' });
+    el('song-list').querySelector('button')!.click();
+    await vi.waitFor(() => expect(el('practice-status').textContent).toContain('permission-denied'));
+    expect(removeItem).not.toHaveBeenCalled();
+    click('song-back');
+    el('song-list').querySelector('button')!.click();
+    await vi.waitFor(() => expect(removeItem).toHaveBeenCalledWith(key));
+    expect(Object.values(updatePractice.mock.calls.at(-1)![2].loops!)).toEqual([{ video, a: 4, b: 8 }]);
+  } finally {
+    vi.stubGlobal('localStorage', storage);
+    account(null);
   }
 });

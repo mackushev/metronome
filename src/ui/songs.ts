@@ -1,6 +1,7 @@
 import type { PracticeLog } from '../practice/log';
 import type { AppMode } from '../state';
-import { songId, tempo, type Song } from '../songs/model';
+import { newPracticeId, songId, tempo, type Song, type PracticePatch, type SongLoop } from '../songs/model';
+import { bindGrooves } from './grooves';
 import { bindPlayer } from '../songs/youtube';
 import { bindPlaylist } from './playlist';
 import { bindSongEditor } from './song-editor';
@@ -40,11 +41,21 @@ export function bindSongs(log: PracticeLog, actions: {
   const body = el('library-body');
   const status = el('library-status');
   const detail = el('song-detail');
+  const back = el('song-back');
+  const list = el('song-list');
+  const page = document.scrollingElement ?? document.documentElement;
   const prompt = el('song-prompt');
   const search = document.querySelector<HTMLInputElement>('#song-search')!;
   const versions = el('song-version');
   const desktop = window.matchMedia?.('(min-width: 760px) and (hover: hover) and (pointer: fine)');
-  const player = bindPlayer(actions.videoStarted);
+  const practiceStatus = el('practice-status');
+  const grooves = bindGrooves(patch => void savePractice(patch), () => player.pause());
+  const player = bindPlayer(actions.videoStarted, {
+    read: () => current?.loops ?? {},
+    save: (id, value) => void savePractice({ loops: { [id]: value } }),
+    edit: grooves.edit,
+    open: grooves.open,
+  });
   const playlist = bindPlaylist(() => editing && uid && log.songs && !failure && loaded && !writing
     ? { uid, songs, cloud: log.songs, cached } : null);
   const editor = bindSongEditor({
@@ -75,16 +86,68 @@ export function bindSongs(log: PracticeLog, actions: {
   let listenerId = 0;
   let changed = false;
   let editing = false;
+  const migrating = new Set<string>();
+  let listPosition: { id: string; top: number; pageTop: number } | undefined;
+
+  async function savePractice(patch: PracticePatch) {
+    if (!selected || !uid || !log.songs || editing) return false;
+    const id = selected;
+    const token = generation;
+    practiceStatus.textContent = '';
+    try {
+      await log.songs.updatePractice(uid, id, patch);
+      return true;
+    } catch (reason) {
+      if (token === generation && selected === id) {
+        player.syncLoops();
+        practiceStatus.textContent = 'Practice changes not saved (' + errorCode(reason) + ').';
+      }
+      return false;
+    }
+  }
+
+  // Import loops from the browser-only version once, after a confirmed write.
+  function migrateLoops(song: Song) {
+    for (const id of new Set(song.videos.map(video => video.id))) {
+      const key = `metronome.loops.v1:${uid}:${id}`;
+      if (migrating.has(key)) continue;
+      try {
+        const raw = localStorage.getItem(key);
+        if (!raw) continue;
+        const entries = JSON.parse(raw);
+        if (!Array.isArray(entries)) continue;
+        const loops: Record<string, SongLoop> = {};
+        for (const item of entries) {
+          if (!Number.isFinite(item?.a) || !Number.isFinite(item.b) || item.a < 0 ||
+              Math.round(item.b * 10) - Math.round(item.a * 10) < 2) continue;
+          const { a, b } = item;
+          if (Object.values(song.loops ?? {}).some(loop => loop.video === id && loop.a === a && loop.b === b)) continue;
+          loops[newPracticeId()] = { video: id, a, b };
+        }
+        if (!Object.keys(loops).length) {
+          if (!cached) localStorage.removeItem(key);
+          continue;
+        }
+        migrating.add(key);
+        void savePractice({ loops }).then(saved => {
+          if (saved && localStorage.getItem(key) === raw) localStorage.removeItem(key);
+        }).catch(() => {}).finally(() => migrating.delete(key));
+      } catch { /* Local storage may be unavailable. */ }
+    }
+  }
 
   function renderList() {
+    el('song-index').hidden = !detail.hidden || (editing && creating && !songs.size);
+    prompt.hidden = !!current || creating || (!editing && songs.size > 0);
+    if (!detail.hidden) return;
     const query = search.value.trim().toLowerCase();
-    const list = el('song-list');
     list.replaceChildren();
     const matches = [...songs.entries()]
       .filter(([, song]) => (song.title + ' ' + song.artist).toLowerCase().includes(query))
       .sort(([, a], [, b]) => a.title.localeCompare(b.title) || a.artist.localeCompare(b.artist));
     for (const [id, song] of matches) {
       const row = document.createElement('button');
+      row.dataset.songId = id;
       row.setAttribute('aria-current', String(id === selected));
       const title = document.createElement('strong');
       title.textContent = song.title;
@@ -92,28 +155,34 @@ export function bindSongs(log: PracticeLog, actions: {
       subtitle.textContent = [song.artist, tempo(song)].filter(Boolean).join(' · ');
       row.append(title, subtitle);
       row.onclick = () => {
-        if ((id !== selected || changed) && editor.canLeave()) select(id);
+        if ((id === selected && !changed) || !editor.canLeave()) return;
+        if (!editing) listPosition = { id, top: list.scrollTop, pageTop: page.scrollTop };
+        select(id);
       };
       list.append(row);
     }
     if (!matches.length && loaded) {
       list.textContent = songs.size ? 'No songs match your search.' : 'Your library is empty.';
     }
-    el('song-index').hidden = editing && creating && !songs.size;
-    prompt.hidden = !!current || creating;
-    prompt.textContent = songs.size ? (editing ? 'Select a song to edit or create a new one.' : 'Select a song to play.')
+    prompt.textContent = songs.size ? 'Select a song to edit or create a new one.'
       : editing ? 'Choose + New song to get started.' : 'Add songs in Studio on your computer.';
   }
 
   function select(id: string | null, create = false) {
     player.clear();
+    grooves.clear();
+    practiceStatus.textContent = '';
     editor.close();
     changed = false;
+    if (id !== listPosition?.id) listPosition = undefined;
     selected = id;
     current = id ? songs.get(id) : undefined;
     creating = create;
+    const opening = detail.hidden && current && !editing;
     detail.hidden = !current || editing;
     body.classList.toggle('has-song', !detail.hidden);
+    back.hidden = detail.hidden;
+    el('library-heading').hidden = !detail.hidden;
     el('song-name').textContent = current?.title ?? '';
     el('song-by').textContent = current?.artist ?? '';
     el('song-notes').textContent = current?.notes ?? '';
@@ -126,6 +195,12 @@ export function bindSongs(log: PracticeLog, actions: {
       return;
     }
     if (!current) return;
+    grooves.render(current.grooves);
+    migrateLoops(current);
+    if (opening) {
+      page.scrollTop = 0;
+      back.focus({ preventScroll: true });
+    }
     el('song-media').hidden = !current.videos.length;
     const { videos, primary } = current;
     versions.hidden = videos.length < 2;
@@ -184,7 +259,7 @@ export function bindSongs(log: PracticeLog, actions: {
       if (song) await log.songs.save(uid, id, song);
       else await log.songs.remove(uid, id);
       if (token !== generation) return;
-      if (song) songs.set(id, song);
+      if (song) songs.set(id, { ...songs.get(id), ...song });
       else songs.delete(id);
       search.value = '';
       select(song ? id : null);
@@ -208,6 +283,7 @@ export function bindSongs(log: PracticeLog, actions: {
     loaded = cached = writing = false;
     failure = access = '';
     body.inert = false;
+    listPosition = undefined;
     search.value = '';
     select(null);
     listen();
@@ -234,7 +310,14 @@ export function bindSongs(log: PracticeLog, actions: {
         return select(null, true);
       }
       const next = selected && songs.get(selected);
-      if (selected && !writing && JSON.stringify(next) !== JSON.stringify(current)) {
+      // Apply practice-only snapshots without reloading the iframe or editor.
+      if (next && current && !writing) {
+        const old = current;
+        current = { ...old, loops: next.loops, grooves: next.grooves };
+        if (!editing && JSON.stringify(next.loops) !== JSON.stringify(old.loops)) player.syncLoops();
+        if (!editing && JSON.stringify(next.grooves) !== JSON.stringify(old.grooves)) grooves.render(next.grooves);
+      }
+      if (selected && !writing && (!next || !current || !sameMetadata(next, current))) {
         // Keep the active playback position and loop during remote edits.
         if (player.active || changed) changed = true;
         else if (editor.dirty) editor.message('Changed on another device. Cancel to reload or save to overwrite.');
@@ -266,6 +349,7 @@ export function bindSongs(log: PracticeLog, actions: {
     if (wasOpen) playlist.dismiss();
     mode = next;
     editing = mode === 'studio' && (desktop?.matches ?? true);
+    body.classList.toggle('is-studio', editing);
     root.hidden = !isLibrary(mode);
     if (!wasOpen && root.hidden) return;
     el('library-heading').textContent = editing ? 'Studio' : 'Songs';
@@ -295,7 +379,15 @@ export function bindSongs(log: PracticeLog, actions: {
   };
   el('song-new').onclick = () => { if (editor.canLeave()) select(null, true); };
   search.oninput = renderList;
-  el('song-back').onclick = () => select(null);
+  back.onclick = () => {
+    const previous = listPosition;
+    const id = previous?.id ?? selected;
+    select(null);
+    const row = [...list.querySelectorAll('button')].find(item => item.dataset.songId === id);
+    (row ?? search).focus({ preventScroll: true });
+    list.scrollTop = previous?.top ?? 0;
+    page.scrollTop = previous?.pageTop ?? 0;
+  };
   el('song-metronome').onclick = () => {
     if (current && !editing) actions.metronome(current.bpm);
   };
@@ -306,4 +398,11 @@ export function bindSongs(log: PracticeLog, actions: {
     canLeave: () => writing || editor.canLeave(),
     toggleVideo: player.toggle,
   };
+}
+
+function sameMetadata(a: Song, b: Song) {
+  return a.title === b.title && a.artist === b.artist && a.notes === b.notes &&
+    a.beats === b.beats && a.unit === b.unit && a.bpm === b.bpm && a.primary === b.primary &&
+    a.videos.length === b.videos.length && a.videos.every((video, i) =>
+      video.id === b.videos[i].id && video.category === b.videos[i].category && video.label === b.videos[i].label);
 }

@@ -46,14 +46,28 @@ If YouTube rounds or declines a speed, the slider shows the confirmed
 playback speed and explains the difference.
 
 Drag the time slider or step by 1 second or 0.1 seconds to find a passage.
-**Start A** marks the current position and starts playback. **Stop B** marks
-the end and repeats the section. Adjust either boundary with **−** and **+**
-in 0.1-second steps. **Reset** clears both markers and keeps the current
-playback state. Seeking accuracy depends on YouTube buffering and keyframes.
-Changing videos or leaving the song clears the loop.
+Press **Start loop** to mark the start and play. Press the same button
+(**End loop**) to add the section to the list below and repeat it.
+**Cancel** discards an unfinished selection. Choose a saved section to
+repeat it. Choose it again or press **Full song** to continue without
+repeating. Adjust the active section with **−** and **+** in 0.1-second
+steps. **×** removes a section. Seeking accuracy depends on YouTube
+buffering and keyframes.
 
-On phones, **Songs** is read-only. Search by title or artist. **Metronome →**
-opens the main metronome at the saved song BPM with playback stopped.
+Loops sync with the song in Firestore. Each YouTube version has its own
+list. Reopening a video always starts in **Full song** mode.
+
+Under **Groove Scribe**, use **+ Add links** to paste one or more
+**mikeslessons.com/groove/** links, one per line. Use **+ Groove** on a
+loop to attach a single link, and **✎** to change or unlink it. Opening
+a groove pauses YouTube and launches a separate window (or a browser tab).
+Close it to return to the same loop and press play to resume.
+
+On phones, you can manage loops and grooves. Song metadata stays in desktop Studio.
+Search by title or artist and select a song
+to open the full-width player. **← All songs** returns to the same search and
+scroll position. **Metronome →** opens the main metronome at the saved
+song BPM with playback stopped.
 Your meter, trainer, accents and subdivisions stay unchanged. Enter **Stage**
 from the metronome.
 
@@ -217,7 +231,8 @@ Pushes to `main` are deployed to GitHub Pages automatically
    these values, the app still records local practice and disables sign-in.
 
 **Upgrading an existing project:** publish the updated [firestore.rules](firestore.rules)
-before deploying Songs. Previous rules deny access to the song collection.
+before deploying Songs. Older rules may deny the song collection or reject
+the optional `loops` and `grooves` maps on each song.
 Existing session records need no migration.
 
 To check sync, sign in on two browsers with the same account. Start a session

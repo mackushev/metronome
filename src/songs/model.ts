@@ -6,6 +6,16 @@ export interface Video {
   category: typeof categories[number];
   label: string;
 }
+export interface SongLoop {
+  video: string;
+  a: number;
+  b: number;
+  groove?: string;
+}
+export interface PracticePatch {
+  loops?: Record<string, SongLoop | null>;
+  grooves?: Record<string, string | null>;
+}
 export interface Song {
   title: string;
   artist: string;
@@ -15,6 +25,8 @@ export interface Song {
   unit: number;
   videos: Video[];
   primary: number;
+  loops?: Record<string, SongLoop>;
+  grooves?: Record<string, string>;
 }
 
 export interface SongImport {
@@ -29,6 +41,7 @@ export function songId() {
 }
 
 export interface SongCloud {
+  updatePractice(uid: string, id: string, patch: PracticePatch): Promise<void>;
   playlistTokens?(uid: string): Promise<{ idToken: string; appToken: string }>;
   importSongs(uid: string, changes: SongImport[]): Promise<void>;
   checkAccess?(uid: string): Promise<string>;
@@ -39,6 +52,28 @@ export interface SongCloud {
 }
 
 export const videoId = /^[a-zA-Z0-9_-]{11}$/;
+export const practiceId = /^[0-9]{13}-[a-f0-9]{32}$/;
+
+let lastPracticeTime = 0;
+export function newPracticeId() {
+  // Keep the pasted order even for links added in a single millisecond.
+  lastPracticeTime = Math.max(Date.now(), lastPracticeTime + 1);
+  return lastPracticeTime + '-' + songId();
+}
+
+export function grooveUrl(input: string): string | null {
+  try {
+    const text = input.trim();
+    const url = new URL(text.includes('://') ? text : 'https://' + text);
+    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.port ||
+        !/^(www\.)?mikeslessons\.com$/.test(url.hostname) || !/^\/groove\/?$/.test(url.pathname)) return null;
+    // Keep the original query intact. Groove Scribe encodes the score in it.
+    url.protocol = 'https:';
+    url.hostname = 'www.mikeslessons.com';
+    url.pathname = '/groove/';
+    return url.href.length <= 32768 ? url.href : null;
+  } catch { return null; }
+}
 
 function youtubeUrl(input: string) {
   try {
@@ -86,6 +121,15 @@ export function parseSong(raw: unknown): Song | null {
       !Number.isInteger(song.primary) || song.primary < 0 || song.primary >= Math.max(1, song.videos.length) ||
       !song.videos.every(v => v && typeof v.id === 'string' && videoId.test(v.id) &&
         categories.includes(v.category) && typeof v.label === 'string' && v.label.length <= 200)) return null;
+  for (const group of [song.loops, song.grooves]) {
+    if (group !== undefined && (!group || typeof group !== 'object' || Array.isArray(group) ||
+        !Object.keys(group).every(id => practiceId.test(id)))) return null;
+  }
+  if (!Object.values(song.grooves ?? {}).every(url => typeof url === 'string' && grooveUrl(url))) return null;
+  if (!Object.values(song.loops ?? {}).every(loop => loop && typeof loop.video === 'string' &&
+      videoId.test(loop.video) && Number.isFinite(loop.a) && loop.a >= 0 && Number.isFinite(loop.b) &&
+      Math.round(loop.b * 10) - Math.round(loop.a * 10) >= 2 &&
+      (loop.groove === undefined || (typeof loop.groove === 'string' && grooveUrl(loop.groove))))) return null;
   return song;
 }
 

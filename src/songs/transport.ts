@@ -1,3 +1,5 @@
+import { bindLoops, clock, tenth, type LoopActions } from './loops';
+
 export interface VideoTransport {
   getCurrentTime(): number;
   getDuration(): number;
@@ -6,15 +8,7 @@ export interface VideoTransport {
   seekTo(seconds: number, allowSeekAhead: boolean): void;
 }
 
-function clock(seconds: number) {
-  const ticks = Math.round(seconds * 10);
-  return Math.floor(ticks / 600) + ':' + String(Math.floor(ticks / 10) % 60).padStart(2, '0') + '.' + ticks % 10;
-}
-
-const tenth = (seconds: number) => Math.round(seconds * 10) / 10;
-const minLoop = 0.2;
-
-export function bindTransport() {
+export function bindTransport(actions: LoopActions) {
   const el = (id: string) => document.getElementById(id)!;
   const button = (id: string) => el(id) as HTMLButtonElement;
   const seek = el('song-seek') as HTMLInputElement;
@@ -22,19 +16,11 @@ export function bindTransport() {
   const length = el('song-duration');
   const play = button('song-play');
   const steps = el('song-steps').querySelectorAll<HTMLButtonElement>('[data-seek]');
-  const start = button('loop-start');
-  const stop = button('loop-stop');
-  const reset = button('loop-reset');
-  const status = el('loop-status');
-  const trim = el('loop-trim');
-  const earlierA = button('loop-a-minus'), laterA = button('loop-a-plus');
-  const earlierB = button('loop-b-minus'), laterB = button('loop-b-plus');
   let player: VideoTransport | undefined;
   let playing = false;
   let timer: number | undefined;
   let duration = 0;
-  let a: number | undefined;
-  let b: number | undefined;
+  const loops = bindLoops({ position, seekTo, play: () => player?.playVideo() }, actions);
   let dragging = false;
   let pending: { target: number; from: number; until: number } | undefined;
 
@@ -60,27 +46,6 @@ export function bindTransport() {
     seek.value = String(tenth(seconds));
   }
 
-  function renderLoop() {
-    start.disabled = !player || a !== undefined;
-    stop.disabled = a === undefined || b !== undefined;
-    reset.disabled = a === undefined;
-    start.classList.toggle('song-primary', !start.disabled);
-    stop.classList.toggle('song-primary', !stop.disabled);
-    trim.hidden = a === undefined || b === undefined;
-    status.textContent = '';
-    if (a === undefined) return;
-    if (b === undefined) {
-      status.textContent = 'A · ' + clock(a) + ' — Press Stop B to repeat from here.';
-      return;
-    }
-    status.textContent = 'Looping A–B · ' + tenth(b - a) + 's';
-    el('loop-a').textContent = clock(a);
-    el('loop-b').textContent = clock(b);
-    earlierA.disabled = a < 0.1;
-    laterA.disabled = earlierB.disabled = tenth(b - a) <= minLoop;
-    laterB.disabled = duration > 0 && tenth(b + 0.1) > duration;
-  }
-
   function seekTo(seconds: number) {
     if (!player) return;
     const target = Math.min(duration || Infinity, Math.max(0, seconds));
@@ -90,7 +55,8 @@ export function bindTransport() {
   }
 
   function jump(seconds: number) {
-    const target = a !== undefined && b !== undefined ? Math.max(a, Math.min(b - 0.1, seconds)) : seconds;
+    const loop = loops.active;
+    const target = loop ? Math.max(loop.a, Math.min(loop.b - 0.1, seconds)) : seconds;
     seekTo(tenth(target));
   }
 
@@ -101,11 +67,12 @@ export function bindTransport() {
       seek.max = String(duration);
       seek.disabled = !duration;
       length.textContent = duration ? clock(duration) : '–:––';
-      renderLoop();
+      loops.setDuration(duration);
     }
     if (dragging) return;
     const now = position();
-    if (playing && a !== undefined && b !== undefined && now >= b) seekTo(a);
+    const loop = loops.active;
+    if (playing && loop && now >= loop.b) seekTo(loop.a);
     else display(now);
   }
 
@@ -115,8 +82,8 @@ export function bindTransport() {
     play.textContent = playing ? 'Ⅱ' : '▶';
     play.setAttribute('aria-label', playing ? 'Pause video' : 'Play video');
     // YouTube can signal ENDED before the poll at the last frame.
-    if (code === 0 && a !== undefined && b !== undefined) {
-      seekTo(a);
+    if (code === 0 && loops.active) {
+      seekTo(loops.active.a);
       player?.playVideo();
       return;
     }
@@ -129,7 +96,8 @@ export function bindTransport() {
     if (playing) player.pauseVideo();
     else {
       const now = position();
-      if (a !== undefined && b !== undefined && (now < a || now >= b)) seekTo(a);
+      const loop = loops.active;
+      if (loop && (now < loop.a || now >= loop.b)) seekTo(loop.a);
       player.playVideo();
     }
   }
@@ -144,48 +112,10 @@ export function bindTransport() {
   seek.onpointercancel = seek.onblur = () => { dragging = false; tick(); };
   for (const step of steps) step.onclick = () => jump(position() + Number(step.dataset.seek));
 
-  start.onclick = () => {
-    if (!player) return;
-    a = tenth(position());
-    if (duration && a >= duration) {
-      a = 0;
-      seekTo(a);
-    }
-    renderLoop();
-    player.playVideo();
-  };
-  stop.onclick = () => {
-    if (!player || a === undefined) return;
-    const end = tenth(position());
-    if (tenth(end - a) < minLoop) {
-      status.textContent = 'Set B at least 0.2s after A (' + clock(a) + ').';
-      return;
-    }
-    b = end;
-    renderLoop();
-    seekTo(a);
-    player.playVideo();
-  };
-  reset.onclick = () => {
-    a = b = undefined;
-    renderLoop();
-  };
-
-  function adjust(edge: 'a' | 'b', delta: number) {
-    if (a === undefined || b === undefined) return;
-    if (edge === 'a') a = tenth(a + delta);
-    else b = tenth(b + delta);
-    renderLoop();
-    if (edge === 'a' || position() >= b) seekTo(a);
-  }
-  earlierA.onclick = () => adjust('a', -0.1);
-  laterA.onclick = () => adjust('a', 0.1);
-  earlierB.onclick = () => adjust('b', -0.1);
-  laterB.onclick = () => adjust('b', 0.1);
-
-  function attach(video?: VideoTransport) {
+  function attach(video?: VideoTransport, videoId?: string) {
     player = video;
-    a = b = pending = undefined;
+    loops.attach(videoId);
+    pending = undefined;
     dragging = false;
     seek.disabled = true;
     duration = 0;
@@ -194,8 +124,7 @@ export function bindTransport() {
     play.disabled = !video;
     for (const step of steps) step.disabled = !video;
     state(-1);
-    renderLoop();
   }
 
-  return { attach, state, toggle, get active() { return playing || a !== undefined; } };
+  return { attach, state, toggle, syncLoops: loops.sync, get active() { return playing || loops.marking || !!loops.active; } };
 }

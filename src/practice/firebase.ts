@@ -2,9 +2,9 @@ import { initializeApp, type FirebaseOptions } from 'firebase/app';
 import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import {
   collection, deleteDoc, doc, getCountFromServer, initializeFirestore, limit, query, onSnapshot, persistentLocalCache,
-  persistentMultipleTabManager, runTransaction, setDoc, writeBatch, type Firestore,
+  persistentMultipleTabManager, runTransaction, setDoc, updateDoc, deleteField, writeBatch, type Firestore,
 } from 'firebase/firestore';
-import { parseSong, type Song, type SongCloud } from '../songs/model';
+import { parseSong, practiceId, type Song, type SongCloud } from '../songs/model';
 import type { PracticeCloud } from './log';
 import { parseRecord, type PracticeRecord } from './sessions';
 
@@ -122,7 +122,18 @@ export function songCloud(db: Firestore): SongCloud {
         });
       });
     },
-    save: (uid, id, song) => setDoc(doc(songs(uid), id), { ...song }),
+    // Studio edits metadata only. A concurrent loop edit must survive a save.
+    save: (uid, id, song) => setDoc(doc(songs(uid), id), { ...song }, { merge: true }),
+    async updatePractice(uid, id, patch) {
+      const fields: Record<string, unknown> = {};
+      for (const group of ['loops', 'grooves'] as const) {
+        for (const [key, value] of Object.entries(patch[group] ?? {})) {
+          if (!practiceId.test(key)) throw new Error('Invalid practice ID');
+          fields[group + '.' + key] = value ?? deleteField();
+        }
+      }
+      await updateDoc(doc(songs(uid), id), fields);
+    },
     remove: (uid, id) => deleteDoc(doc(songs(uid), id)),
   };
 }

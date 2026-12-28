@@ -153,6 +153,7 @@
       </header>
       <main id="library" hidden>
         <div class="song-bar">
+          <button type="button" id="song-back" hidden>← All songs</button>
           <h1 id="library-heading">Songs</h1>
           <button id="import-playlist" hidden>Import playlist</button>
           <button id="open-studio">Studio</button>
@@ -194,7 +195,6 @@
             <div id="song-list"></div>
           </section>
           <section id="song-detail" hidden>
-            <button id="song-back">← All songs</button>
             <div class="song-heading">
               <div>
                 <h2 id="song-name"></h2>
@@ -228,9 +228,8 @@
                 <button type="button" data-seek="1" disabled>+1s</button>
               </div>
               <div id="song-loop" role="group" aria-label="Repeat a section">
-                <button type="button" id="loop-start" disabled>Start A</button>
-                <button type="button" id="loop-stop" disabled>Stop B</button>
-                <button type="button" id="loop-reset" disabled>Reset</button>
+                <button type="button" id="loop-mark" class="song-primary" disabled>Start loop</button>
+                <button type="button" id="loop-full" aria-pressed="true" disabled>Full song</button>
               </div>
               <small id="loop-status" role="status"></small>
               <div id="loop-trim" hidden>
@@ -245,9 +244,32 @@
                   <button type="button" id="loop-b-plus" aria-label="End 0.1 seconds later">+</button>
                 </div>
               </div>
+              <div id="loop-list" role="group" aria-label="Saved loops" hidden></div>
             </div>
+            <section id="song-grooves" aria-labelledby="grooves-heading">
+              <div class="song-bar">
+                <strong id="grooves-heading">Groove Scribe</strong>
+                <button type="button" id="groove-add">+ Add links</button>
+              </div>
+              <div id="groove-list"></div>
+              <small id="practice-status" role="status"></small>
+              <a id="groove-fallback" target="_blank" rel="noopener noreferrer" hidden>Pop-up blocked. Open Groove Scribe in a new tab ↗</a>
+            </section>
             <p id="song-notes"></p>
           </section>
+          <dialog id="groove-dialog" aria-labelledby="groove-heading">
+            <form id="groove-form">
+              <h2 id="groove-heading">Groove Scribe</h2>
+              <label><span id="groove-prompt"></span>
+                <textarea id="groove-links" rows="4" placeholder="https://www.mikeslessons.com/groove/…" required spellcheck="false"></textarea>
+              </label>
+              <div class="song-bar">
+                <button type="button" id="groove-unlink" hidden>Unlink</button>
+                <button type="button" id="groove-cancel">Cancel</button>
+                <button type="submit" class="song-primary" id="groove-save">Save</button>
+              </div>
+            </form>
+          </dialog>
           <form id="song-editor" hidden>
             <h2 id="song-editor-heading">New song</h2>
             <p id="song-intro" hidden>Paste a YouTube link to fill in the song, or enter a title for a click-only song.</p>
