@@ -20,7 +20,7 @@ export function createCloud(config: FirebaseOptions): PracticeCloud {
   const library = songCloud(db);
   const siteKey = import.meta.env.VITE_RECAPTCHA_SITE_KEY?.trim();
   if (siteKey) {
-    // Load the attestation provider only when Studio requests a playlist.
+    // Load the attestation provider only when requesting YouTube metadata.
     let check: import('firebase/app-check').AppCheck | undefined;
     library.playlistTokens = async uid => {
       const user = auth.currentUser;

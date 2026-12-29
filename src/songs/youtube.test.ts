@@ -3,11 +3,12 @@ import { readFileSync } from 'node:fs';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { SongLoop } from './model';
 import { bindPlayer } from './youtube';
+import type { LoopActions } from './loops';
 import { videoLayout } from './player-layout';
 
 const steps = [70, 75, 80, 85, 90, 95, 100, 105, 110];
 
-async function setup(rates = steps.map(n => n / 100)) {
+async function setup(rates = steps.map(n => n / 100), chapters?: LoopActions['chapters']) {
   vi.useFakeTimers();
   let owner = 'user';
   const records: Record<string, Record<string, SongLoop>> = { user: {} };
@@ -41,6 +42,7 @@ async function setup(rates = steps.map(n => n / 100)) {
     },
   };
   const player = bindPlayer(vi.fn(), {
+    chapters,
     read: () => records[owner],
     save: (id, value) => {
       if (value) records[owner][id] = value;
@@ -246,7 +248,12 @@ it('updates duration on playback and clears unfinished loops when changing versi
 
 const clips = () => [...document.querySelectorAll<HTMLButtonElement>('#loop-list button[aria-pressed]')];
 const selected = () => clips().filter(row => row.getAttribute('aria-pressed') === 'true');
-const removeClip = (index: number) => (clips()[index].parentElement!.lastElementChild as HTMLButtonElement).click();
+const visit = (index: number) => (clips()[index].previousElementSibling as HTMLButtonElement).click();
+const bounds = (index: number) => clips()[index].previousElementSibling!.textContent;
+const removeClip = (index: number) => {
+  if (clips()[index].getAttribute('aria-pressed') !== 'true') clips()[index].click();
+  click('loop-delete');
+};
 
 it('adds multiple loops with one button, switches between them and leaves playback unrestricted', async () => {
   const video = await setup();
@@ -256,7 +263,7 @@ it('adds multiple loops with one button, switches between them and leaves playba
   click('loop-mark');
   expect(button('loop-mark').textContent).toBe('Start loop');
   expect(selected()).toEqual([clips()[0]]);
-  expect(clips()[0].textContent).toContain('0:05.0 – 0:08.0');
+  expect(bounds(0)).toContain('0:05.0 – 0:08.0');
   video.position(5);
   video.state(1);
   click('loop-full');
@@ -276,8 +283,8 @@ it('adds multiple loops with one button, switches between them and leaves playba
   expect(selected()).toEqual([clips()[0]]);
   expect(video.seekTo).toHaveBeenLastCalledWith(5, true);
   click('loop-a-plus');
-  expect(clips()[0].textContent).toContain('0:05.1');
-  expect(clips()[1].textContent).toContain('0:20.0');
+  expect(bounds(0)).toContain('0:05.1');
+  expect(bounds(1)).toContain('0:20.0');
   clips()[0].click();
   expect(selected()).toHaveLength(0);
   expect(button('loop-full').getAttribute('aria-pressed')).toBe('true');
@@ -310,12 +317,11 @@ it('keeps saved bounds per video and account but never auto-activates on reopeni
   expect(clips()).toHaveLength(0);
   await video.open('example0001');
   expect(clips()).toHaveLength(2);
-  expect(clips()[0].textContent).toContain('0:02.1');
+  expect(bounds(0)).toContain('0:02.1');
   expect(selected()).toHaveLength(0);
-  clips()[1].click();
   removeClip(0);
-  expect(selected()).toEqual([clips()[0]]);
-  expect(clips()[0].textContent).toContain('0:04.0');
+  expect(selected()).toHaveLength(0);
+  expect(bounds(0)).toContain('0:04.0');
   removeClip(0);
   expect(button('loop-list').hidden).toBe(true);
   expect(button('loop-full').getAttribute('aria-pressed')).toBe('true');
@@ -499,4 +505,115 @@ it('drags the tools by their title, clamps to the window and restores the anchor
     documentWidth.mockRestore();
     video.player.clear();
   }
+});
+
+const chapters = async () => [{ at: 0, name: 'Intro' }, { at: 30, name: 'Verse' }, { at: 60, name: 'Chorus' }];
+
+it('combines YouTube chapters and personal loops, with separate jump and repeat controls', async () => {
+  const video = await setup(undefined, chapters);
+  expect(clips()).toHaveLength(3);
+  expect(bounds(2)).toContain('1:00.0 – 3:00.0');
+  visit(1);
+  expect(video.seekTo).toHaveBeenLastCalledWith(30, true);
+  expect(video.playVideo).toHaveBeenCalledOnce();
+  expect(selected()).toHaveLength(0);
+  video.position(35);
+  click('loop-mark');
+  video.position(40);
+  click('loop-mark');
+  expect(clips().map(b => b.parentElement!.dataset.source)).toEqual(['youtube', 'youtube', 'personal', 'youtube']);
+  expect(selected()).toEqual([clips()[2]]);
+  expect(button('nav-marks').childElementCount).toBe(4);
+  expect(button('nav-range').style.left).toBe(100 * 35 / 180 + '%');
+  expect(button('loop-delete').hidden).toBe(false);
+  visit(1);
+  expect(selected()).toHaveLength(0);
+  video.position(30);
+  video.state(1);
+  video.position(37);
+  vi.advanceTimersByTime(100);
+  expect(clips()[2].parentElement!.getAttribute('aria-current')).toBe('time');
+  expect(button('cue-next').textContent).toBe('→ Verse');
+  video.position(41);
+  vi.advanceTimersByTime(100);
+  expect(clips()[1].parentElement!.getAttribute('aria-current')).toBe('time');
+  clips()[1].click();
+  expect(button('loop-delete').hidden).toBe(true);
+  expect(button('cue-now').textContent).toBe('↻ Verse');
+  expect(button('cue-next').textContent).toBe('');
+  click('loop-b-minus');
+  expect(clips()).toHaveLength(5);
+  expect(bounds(1)).toContain('0:30.0 – 1:00.0');
+  expect(bounds(2)).toContain('0:30.0 – 0:59.9');
+  expect(selected()).toEqual([clips()[2]]);
+  await video.open('example0002');
+  expect(clips()).toHaveLength(3);
+  await video.open('example0001');
+  expect(clips()).toHaveLength(5);
+  expect(selected()).toHaveLength(0);
+  video.player.clear();
+});
+
+it('tracks the playhead, corrects the countdown for speed and lets the user pause following', async () => {
+  const video = await setup(undefined, chapters);
+  video.position(24);
+  video.state(1);
+  expect(button('cue-now').textContent).toBe('Intro');
+  expect(button('cue-next').textContent).toBe('→ Verse');
+  expect(button('cue-time').textContent).toBe('6s');
+  video.confirm(0.75);
+  expect(button('cue-time').textContent).toBe('8s');
+  click('song-tools-toggle');
+  button('loop-list').dispatchEvent(new WheelEvent('wheel'));
+  expect(button('nav-follow').hidden).toBe(false);
+  video.position(90);
+  vi.advanceTimersByTime(100);
+  expect(button('nav-head').style.left).toBe('50%');
+  expect(button('cue-now').textContent).toBe('Chorus');
+  expect(button('nav-follow').hidden).toBe(false);
+  click('nav-follow');
+  expect(button('nav-follow').hidden).toBe(true);
+  video.player.clear();
+  expect(button('song-cue').hidden).toBe(true);
+});
+
+it('ignores late chapter responses after a version switch and preserves manual playback on failure', async () => {
+  let finish!: (value: Awaited<ReturnType<typeof chapters>>) => void;
+  let first!: AbortSignal;
+  const video = await setup(undefined, (id, signal) => {
+    if (id !== 'example0001') return Promise.reject(new Error('offline'));
+    first = signal;
+    return new Promise(resolve => { finish = resolve; });
+  });
+  await video.open('example0002');
+  expect(first.aborted).toBe(true);
+  finish(await chapters());
+  await Promise.resolve();
+  expect(button('nav-message').textContent).toContain('Could not load');
+  expect(clips()).toHaveLength(0);
+  click('loop-mark');
+  video.position(5);
+  click('loop-mark');
+  expect(selected()).toHaveLength(1);
+  video.player.clear();
+});
+
+it('shows chapters before the duration loads and resumes following on reopen', async () => {
+  const video = await setup(undefined, chapters);
+  video.duration(0);
+  video.state(5);
+  expect(clips()).toHaveLength(3);
+  expect(clips()[0].disabled).toBe(false);
+  expect(clips()[2].disabled).toBe(true);
+  expect(bounds(2)).toContain('1:00.0 – End');
+  video.duration(48);
+  video.state(1);
+  expect(clips()).toHaveLength(2);
+  expect(bounds(1)).toContain('0:30.0 – 0:48.0');
+  click('song-tools-toggle');
+  button('loop-list').dispatchEvent(new WheelEvent('wheel'));
+  click('song-tools-toggle');
+  click('song-tools-toggle');
+  expect(button('nav-follow').hidden).toBe(true);
+  video.player.clear();
 });

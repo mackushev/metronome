@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, expect, it, vi } from 'vitest';
 import { playlistId, type Song, type SongCloud } from './model';
+import { loadChapters } from './youtube-api';
 import { videoDetails } from './metadata';
 import { changesFor, groups, planPlaylist, readPlaylist } from './playlist';
 import { bindPlaylist } from '../ui/playlist';
@@ -413,4 +414,23 @@ it.each([
       expect(additions[0]).toMatchObject({ existing: true, id: 'saved', song: { videos: [{ id: fresh.id }] } });
     }
   }
+});
+
+it('reuses chapter metadata from imports and looks up old videos once per tab', async () => {
+  const chapters = [{ at: 0, name: 'Intro' }, { at: 20, name: 'Verse' }];
+  const item = (n: number) => ({ id: id(n), title: 'Song ' + n, chapters });
+  const request = vi.fn()
+    .mockResolvedValueOnce(Response.json({ items: [item(101), { ...item(102), chapters: [] }] }))
+    .mockResolvedValueOnce(Response.json({ items: [item(103)] }));
+  vi.stubGlobal('fetch', request);
+  const signal = new AbortController().signal;
+  await readPlaylist(list, document.body, signal, vi.fn(), tokens);
+  expect(await loadChapters(id(101), signal, tokens)).toEqual(chapters);
+  expect(await loadChapters(id(102), signal, tokens)).toEqual([]);
+  expect(request).toHaveBeenCalledOnce();
+  expect(await loadChapters(id(103), signal, tokens)).toEqual(chapters);
+  expect(await loadChapters(id(103), signal, tokens)).toEqual(chapters);
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(request.mock.calls[1][0]).toMatch(/\/v1\/video$/);
+  expect(JSON.parse(request.mock.calls[1][1].body)).toEqual({ video: id(103) });
 });

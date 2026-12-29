@@ -222,12 +222,15 @@
                       <path class="shrink" d="M9 3v6H3m18 0h-6V3M3 15h6v6m6 0v-6h6"/>
                     </svg>
                   </button>
-                  <button type="button" id="song-tools-toggle" aria-label="Position and loops" title="Position and loops"
+                  <button type="button" id="song-tools-toggle" aria-label="Navigation and loops" title="Navigation and loops"
                     aria-expanded="false" aria-haspopup="dialog" aria-controls="song-tools">
                     <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
                       <path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
                     </svg>
                   </button>
+                  <div id="song-cue" hidden>
+                    <span id="cue-now"></span><span id="cue-next"></span><span id="cue-time"></span>
+                  </div>
                   <div id="song-tools" role="dialog" aria-labelledby="song-tools-title" hidden>
                     <div class="song-bar">
                       <strong id="song-tools-title" tabindex="0" title="Drag or use arrow keys to move · Home to reset">
@@ -236,9 +239,21 @@
                           <circle cx="3" cy="10" r="1.5"/><circle cx="9" cy="10" r="1.5"/>
                           <circle cx="3" cy="16" r="1.5"/><circle cx="9" cy="16" r="1.5"/>
                         </svg>
-                        Position &amp; loops
+                        Navigation
                       </strong>
                       <button id="song-tools-close" type="button" aria-label="Close playback controls">✕</button>
+                    </div>
+                    <div id="nav-overview">
+                      <div id="nav-caption">
+                        <span id="nav-time">0:00.0</span>
+                        <button id="nav-follow" type="button" hidden>Follow playback</button>
+                        <span id="nav-total">–</span>
+                      </div>
+                      <div id="nav-track" aria-hidden="true">
+                        <div id="nav-marks"></div>
+                        <span id="nav-range" hidden></span>
+                        <span id="nav-head"></span>
+                      </div>
                     </div>
                     <div id="song-steps" role="group" aria-label="Playback position">
                       <button type="button" data-seek="-1" disabled>−1s</button>
@@ -264,7 +279,13 @@
                         <button type="button" id="loop-b-plus" aria-label="End 0.1 seconds later">+</button>
                       </div>
                     </div>
-                    <div id="loop-list" role="group" aria-label="Saved loops" hidden></div>
+                    <div id="loop-actions" hidden>
+                      <button type="button" id="loop-edit">✎ Name</button>
+                      <button type="button" id="loop-groove">+ Groove</button>
+                      <button type="button" id="loop-delete">Delete</button>
+                    </div>
+                    <small id="nav-message" role="status"></small>
+                    <div id="loop-list" role="group" aria-label="YouTube chapters and saved loops" hidden></div>
                   </div>
                 </div>
               </div>

@@ -1,3 +1,4 @@
+import { readChapters } from './chapters.ts';
 import { identity, type Project } from './auth.ts';
 import { detectTempo } from '../../shared/tempo.ts';
 
@@ -92,6 +93,7 @@ export async function handle(request: Request, env: Config, reserve: Reserve, ve
       ? null : {
         title: snippet.title, id: single ? id : snippet.resourceId?.videoId,
         channel: single ? snippet.channelTitle : snippet.videoOwnerChannelTitle,
+        chapters: readChapters(snippet.description),
         tempo: detectTempo(snippet.title, snippet.description, snippet.tags),
       });
     return reply(200, { items, nextPageToken: result.nextPageToken });

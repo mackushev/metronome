@@ -1,5 +1,5 @@
 import { detectTempo, tempoMarker, type TempoHint } from '../../shared/tempo';
-import { requestMetadata, type Credentials } from './youtube-api';
+import { rememberChapters, requestMetadata, type Credentials } from './youtube-api';
 import { videoUrl, type Video } from './model';
 
 function categoryOf(text: string): Video['category'] {
@@ -82,7 +82,10 @@ export async function fetchVideoDetails(id: string, signal: AbortSignal, credent
       const response = await requestMetadata({ video: id }, await credentials(), signal);
       if (response.ok) {
         const item = (await response.json()).items?.[0];
-        if (item?.id === id && item.title?.trim()) return videoDetails(item.title, item.channel ?? '', item.tempo);
+        if (item?.id === id && item.title?.trim()) {
+          rememberChapters(id, item.chapters);
+          return videoDetails(item.title, item.channel ?? '', item.tempo);
+        }
       }
     } catch {
       signal.throwIfAborted();

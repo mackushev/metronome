@@ -1,14 +1,11 @@
 import { newPracticeId, type SongLoop } from './model';
-
-function clock(seconds: number) {
-  const ticks = Math.round(seconds * 10);
-  return Math.floor(ticks / 600) + ':' + String(Math.floor(ticks / 10) % 60).padStart(2, '0') + '.' + ticks % 10;
-}
+import { bindNavigation, clock, type Section } from './navigation';
+import type { Chapter } from './youtube-api';
 
 export const tenth = (seconds: number) => Math.round(seconds * 10) / 10;
 const minLoop = 0.2;
-interface Loop extends SongLoop { id: string }
 export interface LoopActions {
+  chapters?(id: string, signal: AbortSignal): Promise<Chapter[]>;
   read(): Record<string, SongLoop>;
   save(id: string, value: SongLoop | null): void;
   edit(loop: SongLoop, change: (name: string, url: string | null) => void, focusLink: boolean): void;
@@ -24,18 +21,26 @@ export function bindLoops(transport: {
   const button = (id: string) => el(id) as HTMLButtonElement;
   const mark = button('loop-mark');
   const full = button('loop-full');
-  const list = el('loop-list');
+  const edit = button('loop-edit');
+  const groove = button('loop-groove');
+  const remove = button('loop-delete');
+  const navigation = bindNavigation(section => {
+    select();
+    transport.seekTo(section.a);
+    transport.play();
+  }, section => select(active === section ? undefined : section));
   const status = el('loop-status');
   const trim = el('loop-trim');
   const earlierA = button('loop-a-minus'), laterA = button('loop-a-plus');
   const earlierB = button('loop-b-minus'), laterB = button('loop-b-plus');
   let video: string | undefined;
-  let loops: Loop[] = [];
-  let active: Loop | undefined;
+  let loops: Section[] = [];
+  let chapters: Section[] = [];
+  let active: Section | undefined;
   let start: number | undefined;
   let duration = 0;
 
-  function save({ id, ...loop }: Loop) {
+  function save({ id, ...loop }: Section) {
     actions.save(id, loop);
   }
 
@@ -52,12 +57,11 @@ export function bindLoops(transport: {
       Object.assign(loop, value, { id });
       return loop;
     });
-    if (active && !loops.includes(active)) active = undefined;
-    list.replaceChildren();
+    if (active && !active.chapter && !loops.includes(active)) active = undefined;
     render();
   }
 
-  function select(loop?: Loop) {
+  function select(loop?: Section) {
     start = undefined;
     active = loop;
     render();
@@ -67,16 +71,21 @@ export function bindLoops(transport: {
     }
   }
 
-  function addRow(loop: Loop) {
-    const row = document.createElement('div');
-    const choose = document.createElement('button');
-    const remove = document.createElement('button');
-    const groove = document.createElement('button');
-    const edit = document.createElement('button');
-    choose.type = remove.type = groove.type = edit.type = 'button';
-    edit.textContent = '✎';
-    const editLoop = (focusLink: boolean) => actions.edit(loop, (name, url) => {
-      if (!loops.includes(loop)) return;
+  function personal(section: Section): Section {
+    if (!section.chapter) return section;
+    const { video, name, a, b } = section;
+    const copy = { video, name, a, b, id: newPracticeId() };
+    loops.push(copy);
+    active = copy;
+    return copy;
+  }
+
+  function editLoop(focusLink: boolean) {
+    const section = active;
+    if (!section) return;
+    actions.edit(section, (name, url) => {
+      if (section !== active) return;
+      const loop = personal(section);
       if (name) loop.name = name;
       else delete loop.name;
       if (url) loop.groove = url;
@@ -84,46 +93,28 @@ export function bindLoops(transport: {
       save(loop);
       render();
     }, focusLink);
-    edit.onclick = () => editLoop(false);
-    groove.onclick = () => loop.groove ? actions.open(loop.groove) : editLoop(true);
-    choose.onclick = () => select(active === loop ? undefined : loop);
-    remove.textContent = '×';
-    remove.onclick = () => {
-      if (loop === active) active = undefined;
-      loops.splice(loops.indexOf(loop), 1);
-      const next = row.nextElementSibling ?? row.previousElementSibling;
-      row.remove();
-      actions.save(loop.id, null);
-      render();
-      (next?.querySelector('button') ?? mark).focus({ preventScroll: true });
-    };
-    row.append(choose, groove, edit, remove);
-    list.append(row);
-    return row;
   }
+  edit.onclick = () => editLoop(false);
+  groove.onclick = () => active?.groove ? actions.open(active.groove) : editLoop(true);
+  remove.onclick = () => {
+    if (!active || active.chapter) return;
+    const id = active.id;
+    loops = loops.filter(loop => loop !== active);
+    select();
+    actions.save(id, null);
+    mark.focus({ preventScroll: true });
+  };
 
   function render() {
     mark.textContent = start === undefined ? 'Start loop' : 'End loop';
     full.textContent = start === undefined ? 'Full song' : 'Cancel';
     full.disabled = mark.disabled;
     full.setAttribute('aria-pressed', String(!active && start === undefined));
-    list.hidden = !loops.length;
-    loops.forEach((loop, index) => {
-      const row = list.children[index] ?? addRow(loop);
-      const [choose, groove, edit, remove] = row.querySelectorAll('button');
-      const label = clock(loop.a) + ' – ' + clock(loop.b);
-      choose.textContent = (active === loop ? '↻ ' : '') + label;
-      if (loop.name) {
-        const name = document.createElement('strong');
-        name.textContent = loop.name;
-        choose.prepend(name);
-      }
-      choose.setAttribute('aria-pressed', String(active === loop));
-      groove.textContent = loop.groove ? 'Groove ↗' : '+ Groove';
-      edit.title = 'Edit loop name and Groove Scribe link';
-      edit.setAttribute('aria-label', 'Edit loop ' + (loop.name || label));
-      remove.setAttribute('aria-label', 'Delete loop ' + label);
-    });
+    navigation.render([...loops, ...chapters.filter(c => c.b - c.a >= minLoop)], active, duration, transport.position());
+    el('loop-actions').hidden = !active;
+    groove.textContent = active?.groove ? 'Groove ↗' : '+ Groove';
+    remove.hidden = !!active?.chapter;
+    edit.textContent = active?.chapter ? '✎ Save a copy' : '✎ Name';
     trim.hidden = !active;
     status.textContent = start === undefined ? '' : 'A · ' + clock(start) + ' — Press End loop to repeat from here.';
     if (!active) return;
@@ -161,6 +152,7 @@ export function bindLoops(transport: {
 
   function adjust(edge: 'a' | 'b', delta: number) {
     if (!active) return;
+    active = personal(active);
     active[edge] = tenth(active[edge] + delta);
     save(active);
     render();
@@ -171,18 +163,40 @@ export function bindLoops(transport: {
   earlierB.onclick = () => adjust('b', -0.1);
   laterB.onclick = () => adjust('b', 0.1);
 
+  function setDuration(seconds: number) {
+    duration = seconds;
+    chapters.forEach((section, index) => {
+      // YouTube sometimes supplies the duration only after playback starts.
+      const end = duration || Infinity;
+      section.b = Math.min(chapters[index + 1]?.a ?? end, end);
+      if (section === active && section.b - section.a < minLoop) active = undefined;
+    });
+    render();
+  }
+
   return {
     sync,
     attach(videoId?: string) {
       video = videoId;
       mark.disabled = !video;
-      list.replaceChildren();
+      navigation.reset();
+      chapters = [];
       loops = [];
       duration = 0;
       select();
       sync();
     },
-    setDuration(seconds: number) { duration = seconds; render(); },
+    followPlayback: navigation.followPlayback,
+    update: navigation.update,
+    setChapters(items: Chapter[]) {
+      const id = video;
+      if (!id || !items.length) return;
+      chapters = items.map(({ at, name }) => ({
+        id: 'yt-' + at, chapter: true, video: id, name, a: at, b: 0,
+      }));
+      setDuration(duration);
+    },
+    setDuration,
     get active() { return active; },
     get marking() { return start !== undefined; },
   };

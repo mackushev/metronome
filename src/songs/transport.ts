@@ -37,6 +37,7 @@ export function bindTransport(actions: LoopActions) {
     const target = Math.min(duration || Infinity, Math.max(0, seconds));
     pending = { target, from: player.getCurrentTime(), until: performance.now() + 700 };
     player.seekTo(target, true);
+    loops.update(target);
   }
 
   function jump(seconds: number) {
@@ -52,7 +53,9 @@ export function bindTransport(actions: LoopActions) {
       loops.setDuration(duration);
     }
     const loop = loops.active;
-    if (playing && loop && position() >= loop.b) seekTo(loop.a);
+    const now = position();
+    if (playing && loop && now >= loop.b) seekTo(loop.a);
+    else loops.update(now);
   }
 
   function state(code: number) {
@@ -86,13 +89,18 @@ export function bindTransport(actions: LoopActions) {
 
   function attach(video?: VideoTransport, videoId?: string) {
     player = video;
-    loops.attach(videoId);
     pending = undefined;
+    loops.attach(videoId);
     duration = 0;
     play.disabled = !video;
     for (const step of steps) step.disabled = !video;
     state(-1);
   }
 
-  return { attach, state, toggle, syncLoops: loops.sync, get active() { return playing || loops.marking || !!loops.active; } };
+  return {
+    attach, state, toggle, syncLoops: loops.sync, setChapters: loops.setChapters,
+    followPlayback: loops.followPlayback,
+    rate(speed: number) { loops.update(position(), speed); },
+    get active() { return playing || loops.marking || !!loops.active; },
+  };
 }

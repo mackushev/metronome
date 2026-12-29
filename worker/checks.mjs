@@ -77,7 +77,7 @@ test('only forwards the playlist request and returns selected fields', async t =
   assert.equal(options.redirect, 'manual');
   assert.equal(url.searchParams.get('pageToken'), 'page');
   assert.deepEqual(options.headers, { 'X-Goog-Api-Key': env.YOUTUBE_API_KEY });
-  assert.deepEqual(await r.json(), { items: [{ title: 'Title', id: 'example0001', channel: 'Artist' }, null], nextPageToken: 'next' });
+  assert.deepEqual(await r.json(), { items: [{ title: 'Title', id: 'example0001', channel: 'Artist', chapters: [] }, null], nextPageToken: 'next' });
   assert.equal(r.headers.get('Cache-Control'), 'no-store');
 });
 
@@ -105,7 +105,7 @@ test('extracts tempo from descriptions, falling back to tags for single videos w
   }));
   const r = await handle(request(), env, async () => true, verify);
   assert.deepEqual(await r.json(), { items: [
-    { id: 'example0001', title: 'One', tempo: { bpm: 115, source: 'description' } },
+    { id: 'example0001', title: 'One', chapters: [], tempo: { bpm: 115, source: 'description' } },
   ] });
   assert.match(mock.mock.calls[0].arguments[0].searchParams.get('fields'), /description/);
   const video = id => new Request('https://api.example/v1/video', {
@@ -122,6 +122,20 @@ test('extracts tempo from descriptions, falling back to tags for single videos w
   }, verify);
   assert.equal(mock.mock.calls[1].arguments[0].pathname, '/youtube/v3/videos');
   assert.deepEqual(await response.json(), { items: [
-    { id: 'example0001', title: 'Two', tempo: { bpm: 112, source: 'tags' } },
+    { id: 'example0001', title: 'Two', chapters: [], tempo: { bpm: 112, source: 'tags' } },
+  ] });
+});
+
+test('extracts ordered named chapters without forwarding surrounding description text', async t => {
+  const description = [
+    'My notes at 1:15 on timing', '[0:00] Intro', '00:32 — Verse', '00:32 Duplicate',
+    '0:15 Out of order', 'Chorus | 1:07', '1:77 Invalid', '1:05:12 Outro', '1:06:01 https://example.com',
+  ].join('\n');
+  t.mock.method(globalThis, 'fetch', async () => Response.json({
+    items: [{ snippet: { title: 'Lesson', description, resourceId: { videoId: 'example0001' } } }],
+  }));
+  const r = await handle(request(), env, async () => true, verify);
+  assert.deepEqual((await r.json()).items[0], { title: 'Lesson', id: 'example0001', chapters: [
+    { at: 0, name: 'Intro' }, { at: 32, name: 'Verse' }, { at: 67, name: 'Chorus' }, { at: 3912, name: 'Outro' },
   ] });
 });

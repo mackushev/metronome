@@ -28,7 +28,7 @@ For subsequent songs select **+ New song**. Paste a YouTube link into the
 first field and choose **Save song**. The first link suggests a title,
 artist and meter. Studio looks for an explicit tempo in YouTube titles
 and descriptions, plus tags for single links. The Worker returns the BPM
-and source, discarding descriptions and tags. If enhanced metadata is
+and source along with named timestamps, discarding full descriptions and tags. If enhanced metadata is
 unavailable, single links fall back to the public oEmbed title and channel.
 The defaults are 120 BPM and 4/4. The first beat is accented.
 
@@ -63,16 +63,29 @@ playback speed and explains the difference.
 The speed slider and percentage turn red when slower and blue when faster.
 Use YouTube’s timeline to find a passage, then open **☰** next to the speed
 slider for steps of 1 second or 0.1 seconds and loop controls.
-Drag the panel by its title or focus the title and use the arrow keys.
+Drag **Navigation** by its title or focus the title and use the arrow keys.
 Press **Home** on the title to return it to the speed slider.
-Press **Start loop** to mark the start and play. Press the same button
-(**End loop**) to add the section to the list below and repeat it.
-**Cancel** discards an unfinished selection. Choose a saved section to
-repeat it. Choose it again or press **Full song** to continue without
-repeating. Adjust the active section with **−** and **+** in 0.1-second
-steps. **✎** lets you name or rename a section. Leave the name blank
-to display only its times. **×** removes a section. Seeking accuracy depends on YouTube
-buffering and keyframes.
+
+The timeline shows chapter ticks, personal ranges and the playback position.
+The list combines **YouTube** chapters and **★ Mine** sections in time order.
+Tap a row to play from there. Tap **↻** to repeat the section, then tap it
+again or press **Full song** to continue normally. Scrolling the list pauses
+automatic tracking until you press **Follow playback** or reopen the panel.
+With the panel closed, the speed strip shows the current section, the next
+one and a countdown adjusted for the actual playback speed.
+
+Press **Start loop** to mark the start and play. Press **End loop** to save
+and repeat the section. **Cancel** discards an unfinished selection. While
+repeating, adjust either boundary with **−** and **+** in 0.1-second steps.
+Changing a YouTube chapter creates a personal copy and keeps the original.
+Use **✎ Name** to rename a loop or **Delete** to remove it. Seeking accuracy
+depends on YouTube buffering and keyframes.
+
+The Worker extracts lists of at least two named timestamps from descriptions.
+Automatic YouTube chapters are unavailable. The tab reuses timestamps from
+Studio imports. Opening a video without cached metadata makes one authenticated
+lookup when App Check is configured. Playback and personal loops work even
+when that lookup fails.
 
 Loops sync with the song in Firestore. Each YouTube version has its own
 list. Reopening a video always starts in **Full song** mode.

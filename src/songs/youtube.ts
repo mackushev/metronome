@@ -61,11 +61,13 @@ export function bindPlayer(onPlay: () => void, actions: LoopActions) {
   const slower = document.querySelector<HTMLButtonElement>('#song-slower')!;
   const faster = document.querySelector<HTMLButtonElement>('#song-faster')!;
   const transport = bindTransport(actions);
-  const layout = bindPlayerLayout(screen);
+  const layout = bindPlayerLayout(screen, transport.followPlayback);
   let player: Player | undefined;
   let generation = 0;
   let timeout: number;
   let ready = false;
+  let chapters: AbortController | undefined;
+  const message = document.getElementById('nav-message')!;
   let rateTimer: number;
   let requested: number | undefined;
 
@@ -80,6 +82,8 @@ export function bindPlayer(onPlay: () => void, actions: LoopActions) {
   }
 
   function clear() {
+    chapters?.abort();
+    message.textContent = '';
     layout.close();
     generation++;
     window.clearTimeout(timeout);
@@ -98,6 +102,7 @@ export function bindPlayer(onPlay: () => void, actions: LoopActions) {
   function syncSpeed(settled = false) {
     if (!player || !ready) return;
     const actual = Math.round(player.getPlaybackRate() * 100);
+    transport.rate(actual / 100 || 1);
     speed.disabled = player.getAvailablePlaybackRates().length <= 1 && actual === 100;
     // A reply for an earlier position can arrive while dragging the slider.
     if (!settled && requested !== undefined && requested !== actual) return;
@@ -153,6 +158,14 @@ export function bindPlayer(onPlay: () => void, actions: LoopActions) {
             window.clearTimeout(timeout);
             ready = true;
             transport.attach(player, id);
+            if (actions.chapters) {
+              chapters = new AbortController();
+              void actions.chapters(id, chapters.signal).then(items => {
+                if (current === generation) transport.setChapters(items);
+              }).catch(() => {
+                if (current === generation) message.textContent = 'Could not load YouTube chapters.';
+              });
+            }
             syncSpeed();
           },
           onPlaybackRateChange() {

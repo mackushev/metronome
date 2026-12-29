@@ -8,7 +8,7 @@ export function videoLayout(width: number, height: number, expanded?: boolean) {
   return height >= 320 && side > bottom ? 'side' : 'bottom';
 }
 
-export function bindPlayerLayout(screen: HTMLElement) {
+export function bindPlayerLayout(screen: HTMLElement, followPlayback: () => void) {
   const app = document.getElementById('app')!;
   const versions = document.getElementById('song-version')!;
   const player = document.getElementById('song-player')!;
@@ -97,6 +97,7 @@ export function bindPlayerLayout(screen: HTMLElement) {
     if (open) {
       panel.scrollTop = 0;
       placePanel();
+      followPlayback();
       close.focus({ preventScroll: true });
     }
   }

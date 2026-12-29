@@ -2,6 +2,7 @@ import type { PracticeLog } from '../practice/log';
 import type { AppMode } from '../state';
 import { newPracticeId, songId, tempo, type Song, type PracticePatch, type SongLoop } from '../songs/model';
 import { bindGrooves } from './grooves';
+import { loadChapters } from '../songs/youtube-api';
 import { bindPlayer } from '../songs/youtube';
 import { bindPlaylist } from './playlist';
 import { bindSongEditor } from './song-editor';
@@ -53,6 +54,7 @@ export function bindSongs(log: PracticeLog, actions: {
   const practiceStatus = el('practice-status');
   const grooves = bindGrooves(patch => void savePractice(patch), () => player.pause());
   const player = bindPlayer(actions.videoStarted, {
+    chapters: (id, signal) => loadChapters(id, signal, credentials()),
     read: () => current?.loops ?? {},
     save: (id, value) => void savePractice({ loops: { [id]: value } }),
     edit: grooves.edit,
@@ -62,11 +64,7 @@ export function bindSongs(log: PracticeLog, actions: {
     ? { uid, songs, cloud: log.songs, cached } : null);
   const editor = bindSongEditor({
     playlist: playlist.open,
-    credentials() {
-      const owner = uid;
-      const tokens = log.songs?.playlistTokens;
-      return owner && tokens ? () => tokens(owner) : undefined;
-    },
+    credentials,
     save: song => void write(song),
     remove: () => void write(null),
     cancel: () => select(null),
@@ -90,6 +88,12 @@ export function bindSongs(log: PracticeLog, actions: {
   let editing = false;
   const migrating = new Set<string>();
   let listPosition: { id: string; top: number; pageTop: number } | undefined;
+
+  function credentials() {
+    const owner = uid;
+    const tokens = log.songs?.playlistTokens;
+    return owner && tokens ? () => tokens(owner) : undefined;
+  }
 
   async function savePractice(patch: PracticePatch) {
     if (!selected || !uid || !log.songs || editing) return false;

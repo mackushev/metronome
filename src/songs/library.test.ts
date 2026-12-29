@@ -360,8 +360,8 @@ it('syncs practice changes without resetting playback and opens a song or loop g
   sync();
   const url = 'https://gscribe.com/share/AbCd0123xYZ9876Test';
   const direct = 'https://www.mikeslessons.com/groove/?Title=Practice&Tempo=90';
-  const loopLink = () => el('loop-list').querySelector<HTMLButtonElement>('button:nth-child(2)')!;
-  const editLoop = () => el('loop-list').querySelector<HTMLButtonElement>('button:nth-child(3)')!.click();
+  const loopLink = () => el('loop-groove') as HTMLButtonElement;
+  const editLoop = () => click('loop-edit');
   editLoop();
   expect(el('loop-name-field').hidden).toBe(false);
   expect(document.activeElement).toBe(field('loop-name'));

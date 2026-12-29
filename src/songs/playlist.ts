@@ -1,7 +1,7 @@
 import { fetchVideoDetails, stripVersion, suggestedTempo, videoDetails } from './metadata';
 import { songId, videoId, type Song, type SongImport, type Video } from './model';
 import { playlistQueue } from './youtube';
-import { requestMetadata, type Credentials } from './youtube-api';
+import { rememberChapters, requestMetadata, type Credentials } from './youtube-api';
 
 export type Track = ReturnType<typeof videoDetails> & { id: string };
 export interface Playlist {
@@ -56,7 +56,10 @@ export async function readPlaylist(list: string, screen: HTMLElement, signal: Ab
           result.unavailable++;
           continue;
         }
-        if (include(item.id)) result.tracks.push({ id: item.id, ...videoDetails(item.title, item.channel ?? '', item.tempo) });
+        if (include(item.id)) {
+          rememberChapters(item.id, item.chapters);
+          result.tracks.push({ id: item.id, ...videoDetails(item.title, item.channel ?? '', item.tempo) });
+        }
       }
       pageToken = page.nextPageToken ?? '';
       progress(`Read ${result.tracks.length} videos…`);
