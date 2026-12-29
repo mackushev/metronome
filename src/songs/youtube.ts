@@ -270,7 +270,7 @@ export function bindPlayer(onPlay: () => void, actions: LoopActions) {
     } catch { fail(unavailable); }
   }
   return {
-    show, showBacking, clear,
+    show, showBacking, clear, revealVersion: layout.revealVersion,
     applyMix(value: Mix) {
       if (audio) { audio.applyMix(value); syncSpeed(); }
       else if (download) pendingMix = value;

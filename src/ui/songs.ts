@@ -203,6 +203,7 @@ export function bindSongs(log: PracticeLog, actions: {
     back.hidden = detail.hidden;
     el('library-heading').hidden = !detail.hidden;
     el('song-name').textContent = current?.title ?? '';
+    el('player-caption').textContent = current?.title ?? '';
     el('song-by').textContent = current?.artist ?? '';
     el('song-notes').textContent = current?.notes ?? '';
     el('song-metronome').title = current ? 'Open metronome at ' + current.bpm + ' BPM' : '';
@@ -254,6 +255,7 @@ export function bindSongs(log: PracticeLog, actions: {
   }
 
   function openSource(source: Song['videos'][number] | Backing) {
+    player.revealVersion();
     if (!uid || !current || !selected || !log.songs) return;
     const owner = uid;
     const song = selected;

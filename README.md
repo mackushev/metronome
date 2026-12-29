@@ -67,10 +67,13 @@ The order syncs through `users/{uid}/settings/songOrder`. If Firestore
 denies access, the browser keeps a local copy. After publishing the rules,
 reload the page and move a song to sync that order.
 
-Videos and backing tracks share a player above the page header, with a
-vertical speed slider on the right. When a song has multiple versions,
-use the buttons directly below the player to switch without losing your
-scroll position.
+Videos and backing tracks share a player above the page header. Use the
+buttons directly below the player to switch versions without losing your
+scroll position. On phones in portrait, the player fills the width.
+Swipe the version buttons sideways to see more, adjust speed on the row
+below them, and tap **☰** to open navigation below the controls.
+In landscape and on wider screens the speed slider sits on the right
+and navigation opens in a movable panel.
 
 Drag **Speed** or use **−5%** and **+5%** between 70% and 110%. Use **↺** to return to 100%.
 If YouTube rounds or declines a speed, the slider shows the confirmed
@@ -79,7 +82,7 @@ playback speed and explains the difference.
 The speed slider and percentage turn red when slower and blue when faster.
 Use YouTube’s timeline to find a passage, then open **☰** next to the speed
 slider for steps of 1 second or 0.1 seconds and loop controls.
-Drag **Navigation** by its title or focus the title and use the arrow keys.
+To move the floating panel, drag **Navigation** by its title or focus the title and use the arrow keys.
 Press **Home** on the title to return it to the speed slider.
 
 For a video, open **☰** and pause on the first beat of a bar. Press

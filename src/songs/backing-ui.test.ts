@@ -66,7 +66,11 @@ it('creates an audio-only song, keeps bytes in the account cache and allows unli
   editor.close();
 });
 
-it('starts immediately and repeats manual loop boundaries even with legacy audio settings', async () => {
+it.each([false, true])('plays and loops a backing with legacy settings (portrait phone: %s)', async portrait => {
+  vi.stubGlobal('matchMedia', () => Object.assign(new EventTarget(), { matches: portrait }));
+  const style = document.createElement('style');
+  style.textContent = readFileSync('src/style.css', 'utf8');
+  document.body.append(style);
   vi.useFakeTimers();
   const start = vi.fn();
   const close = vi.fn();
@@ -96,12 +100,25 @@ it('starts immediately and repeats manual loop boundaries even with legacy audio
   const player = bindPlayer(vi.fn(), { read: () => ({}), save, edit: vi.fn(), open: vi.fn(), saveMany: vi.fn() });
   const cover = 'data:image/jpeg;base64,/9j/2Q==';
   const oldMix = { ...mix, snap: 'bar', count: 1 };
-  await player.showBacking({ ...track, album: 'Practice album', cover }, oldMix, 'owner', cloud, saveMix);
+  await player.showBacking({ ...track, label: 'Long title '.repeat(16), album: 'Practice album', cover }, oldMix, 'owner', cloud, saveMix);
   media.onloadedmetadata();
   expect(el('.track-header img').getAttribute('src')).toBe(cover);
   expect(el('.track-album').textContent).toBe('Practice album');
   expect(el('#player-back').hidden).toBe(false);
-  expect(el('#song-speed').getAttribute('aria-orientation')).toBe('vertical');
+  expect(el('#song-speed').getAttribute('aria-orientation')).toBe(portrait ? 'horizontal' : 'vertical');
+  if (portrait) {
+    const screen = getComputedStyle(el('#song-screen'));
+    expect(screen.gridArea).toBe('screen');
+    expect(screen.overflow).toBe('visible');
+    expect(screen.minHeight).toBe('var(--frame-height)');
+    expect(getComputedStyle(el('.track-title')).textOverflow).toBe('ellipsis');
+    expect(getComputedStyle(el('.track-transport')).display).toBe('grid');
+    expect(getComputedStyle(el('.track-anchor')).display).toBe('grid');
+    expect(getComputedStyle(el('.track-wave')).height).toBe('auto');
+    el('#song-tools-toggle').click();
+    expect(getComputedStyle(el('#song-tools')).position).toBe('static');
+    el('#song-tools-close').click();
+  }
   expect(el('#chapter-gpt').hidden).toBe(true);
   expect(el('#video-beat').hidden).toBe(true);
   expect(document.querySelector('[data-mix=bpm], [data-mix=beats], [data-mix=unit]')).toBeNull();

@@ -1,15 +1,20 @@
 export function bindPlayerLayout(screen: HTMLElement, followPlayback: () => void) {
+  const media = document.getElementById('song-media')!;
+  const versions = document.getElementById('song-version')!;
+  const speed = document.getElementById('song-speed')!;
+  const portrait = window.matchMedia?.('(max-width: 640px) and (orientation: portrait)');
   const back = document.getElementById('player-back')!;
   const bar = document.querySelector<HTMLElement>('.song-speed-control')!;
   const toggle = document.getElementById('song-tools-toggle')!;
   const panel = document.getElementById('song-tools')!;
   const close = document.getElementById('song-tools-close')!;
   const handle = document.getElementById('song-tools-title')!;
+  const dragTitle = handle.title;
   let position: { x: number; y: number } | undefined;
   let drag: { id: number; dx: number; dy: number } | undefined;
 
   function placePanel() {
-    if (panel.hidden || !position) return;
+    if (portrait?.matches || panel.hidden || !position) return;
     const { width, height } = panel.getBoundingClientRect();
     const x = Math.max(8, Math.min(position.x, document.documentElement.clientWidth - width - 8));
     const y = Math.max(8, Math.min(position.y, window.innerHeight - height - 8));
@@ -31,7 +36,7 @@ export function bindPlayerLayout(screen: HTMLElement, followPlayback: () => void
     if (handle.hasPointerCapture?.(id)) handle.releasePointerCapture(id);
   }
   handle.onpointerdown = event => {
-    if (drag || event.button !== 0) return;
+    if (portrait?.matches || drag || event.button !== 0) return;
     const rect = panel.getBoundingClientRect();
     drag = { id: event.pointerId, dx: event.clientX - rect.left, dy: event.clientY - rect.top };
     handle.setPointerCapture?.(event.pointerId);
@@ -44,6 +49,7 @@ export function bindPlayerLayout(screen: HTMLElement, followPlayback: () => void
     if (drag?.id === event.pointerId) stopDrag();
   };
   handle.onkeydown = event => {
+    if (portrait?.matches) return;
     const rect = panel.getBoundingClientRect();
     switch (event.key) {
       case 'ArrowLeft': move(rect.left - 16, rect.top); break;
@@ -88,6 +94,30 @@ export function bindPlayerLayout(screen: HTMLElement, followPlayback: () => void
   });
   back.onclick = () => document.getElementById('song-back')!.click();
 
+  // Only scroll the chip row. scrollIntoView would also move the video.
+  function revealVersion() {
+    if (!portrait?.matches || versions.hidden || versions.scrollWidth <= versions.clientWidth) return;
+    const active = versions.querySelector<HTMLElement>('[aria-pressed=true]');
+    if (!active) return;
+    const row = versions.getBoundingClientRect();
+    const chip = active.getBoundingClientRect();
+    if (chip.left < row.left) versions.scrollLeft += chip.left - row.left;
+    else if (chip.right > row.right) versions.scrollLeft += chip.right - row.right;
+  }
+
+  function updateLayout() {
+    const docked = !!portrait?.matches;
+    stopDrag();
+    media.classList.toggle('phone-player', docked);
+    speed.setAttribute('aria-orientation', docked ? 'horizontal' : 'vertical');
+    handle.tabIndex = docked ? -1 : 0;
+    handle.title = docked ? '' : dragTitle;
+    revealVersion();
+    placePanel();
+  }
+  portrait?.addEventListener('change', updateLayout);
+  updateLayout();
+
   // Keep the dragged panel on screen when the window or the loop list changes size.
   if (typeof ResizeObserver !== 'undefined') new ResizeObserver(placePanel).observe(panel);
   window.addEventListener('resize', placePanel);
@@ -98,5 +128,5 @@ export function bindPlayerLayout(screen: HTMLElement, followPlayback: () => void
     bar.style.setProperty('--speed-change', Math.round(amount * 100) + '%');
   }
 
-  return { colorSpeed, close: () => showPanel(false) };
+  return { colorSpeed, revealVersion, close: () => showPanel(false) };
 }

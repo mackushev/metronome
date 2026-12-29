@@ -3090,3 +3090,89 @@ body {
   .track-anchor button:first-child { width: 100%; }
   .track-time { flex: 1; white-space: normal; }
 }
+
+/* Narrow portrait screens use the same mounted player and controls in three rows. */
+#player-caption { display: none; }
+#song-media.phone-player {
+  --frame-height: max(232px, (100cqw + 16px) * 9 / 16);
+  grid-template-columns: 44px minmax(0, 1fr) 44px 50px 44px;
+  grid-template-areas:
+    "screen screen   screen   screen   screen"
+    "back   versions versions versions menu"
+    "slower speed    faster   percent  reset";
+  gap: 6px; padding-inline: 8px; align-items: center;
+}
+.phone-player #song-player, .phone-player .song-speed-control { display: contents; }
+.phone-player #song-screen {
+  grid-area: screen; width: calc(100% + 16px); margin-inline: -8px;
+  height: var(--frame-height);
+}
+.phone-player #player-back { grid-area: back; }
+.phone-player #song-tools-toggle { grid-area: menu; }
+.phone-player #song-slower { grid-area: slower; }
+.phone-player #song-faster { grid-area: faster; }
+.phone-player #song-speed-value { grid-area: percent; font-size: 14px; }
+.phone-player #song-speed-reset { grid-area: reset; }
+#library .phone-player .song-speed-control > button { min-height: 44px; }
+#library .phone-player #song-speed {
+  grid-area: speed; height: 44px; writing-mode: horizontal-tb; direction: ltr; touch-action: pan-y;
+}
+#song-media.phone-player #song-version,
+#song-media.phone-player #player-caption {
+  grid-area: versions; width: 100%; min-width: 0;
+}
+.phone-player #song-version[hidden] + #player-caption {
+  display: block; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.phone-player #song-version {
+  flex-wrap: nowrap; justify-content: safe center; overflow-x: auto;
+  overscroll-behavior-x: contain; scrollbar-width: thin; padding-block: 3px;
+}
+#song-media.phone-player #song-version button {
+  flex: none; max-width: 80%; min-height: 38px; padding-inline: 8px;
+}
+#song-media.phone-player #song-speed-note, .phone-player #song-cue, .phone-player #song-tools {
+  grid-column: 1 / -1; width: 100%; min-width: 0;
+}
+.phone-player #song-cue {
+  position: static; transform: none; writing-mode: horizontal-tb; color: var(--text);
+  font-size: 13px; line-height: 20px;
+}
+.phone-player .song-speed-control:has(#song-tools:not([hidden])) #song-cue { display: none; }
+.phone-player #song-tools {
+  position: static; z-index: auto; box-shadow: none; grid-auto-rows: max-content;
+  max-height: max(240px, 100dvh - var(--frame-height) - 116px - env(safe-area-inset-bottom, 0px));
+}
+.phone-player #song-tools-title { cursor: auto; touch-action: pan-y; }
+.phone-player #song-tools-title svg { display: none; }
+
+/* Grow the waveform into the available picture area. If large text or a
+   message needs more space, expand the player instead of scrolling inside it. */
+.phone-player #song-screen.has-audio {
+  height: auto; min-height: var(--frame-height); overflow: visible; padding: 8px;
+}
+.phone-player .backing {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(44px, 1fr) auto auto auto;
+  min-height: calc(var(--frame-height) - 16px); gap: 5px;
+}
+.phone-player .track-header { font-size: 14px; }
+.phone-player .track-header .song-cover { width: 34px; height: 34px; }
+.phone-player .track-info { gap: 1px; }
+.phone-player .track-cache { font-size: 12px; color: var(--dim); }
+.phone-player .track-wave { height: auto; }
+.phone-player #song-screen .track-transport {
+  display: grid; grid-template-columns: 42px minmax(0, 1fr) 32px 48px 48px; gap: 4px;
+}
+.phone-player #song-screen .track-transport button { min-width: 0; padding-inline: 2px; }
+.phone-player .track-time { font-size: 12px; white-space: normal; }
+.phone-player .backing .track-pulse { width: 32px; height: 32px; }
+.phone-player .track-mix { gap: 8px; }
+.phone-player #song-screen .track-mix label { gap: 4px; font-size: 13px; }
+.phone-player .track-anchor {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 4px;
+}
+#song-media.phone-player .track-anchor button {
+  min-height: 40px; padding-inline: 4px; font-size: 12px; white-space: normal;
+}
+.phone-player .track-offset { min-width: 60px; font-size: 12px; }

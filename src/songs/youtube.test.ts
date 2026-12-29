@@ -403,22 +403,71 @@ it('uses the same vertical controls and frame for video and audio, with versions
   video.player.clear();
 });
 
-it('keeps the vertical speed control, active video and loop across rotation', async () => {
+it('docks the controls below the picture in portrait and keeps the iframe and loop across rotations', async () => {
+  const portrait = Object.assign(new EventTarget(), { matches: false });
+  const matchMedia = vi.fn(() => portrait);
+  vi.stubGlobal('matchMedia', matchMedia);
   const video = await setup();
-  const mount = document.getElementById('song-screen')!.firstChild;
-  expect(video.slider.getAttribute('aria-orientation')).toBe('vertical');
-  expect(document.getElementById('player-size')).toBeNull();
-  expect(button('player-back').hidden).toBe(false);
-  click('song-tools-toggle');
-  click('loop-mark');
-  video.position(10);
-  click('loop-mark');
-  click('song-tools-close');
-  window.dispatchEvent(new Event('resize'));
-  expect(document.getElementById('song-screen')!.firstChild).toBe(mount);
-  expect(selected()).toHaveLength(1);
-  expect(video.pauseVideo).not.toHaveBeenCalled();
-  video.player.clear();
+  const style = document.createElement('style');
+  style.textContent = readFileSync('src/style.css', 'utf8');
+  document.body.append(style);
+  const screen = button('song-screen');
+  const mount = screen.firstChild;
+  const panel = button('song-tools');
+  const handle = button('song-tools-title');
+  const versions = button('song-version');
+  try {
+    expect(matchMedia).toHaveBeenCalledWith('(max-width: 640px) and (orientation: portrait)');
+    expect(video.slider.getAttribute('aria-orientation')).toBe('vertical');
+    expect(document.getElementById('player-size')).toBeNull();
+    click('song-tools-toggle');
+    click('loop-mark');
+    video.position(10);
+    click('loop-mark');
+    portrait.matches = true;
+    portrait.dispatchEvent(new Event('change'));
+    expect(getComputedStyle(button('song-player')).display).toBe('contents');
+    expect(getComputedStyle(video.slider.parentElement!).display).toBe('contents');
+    expect(getComputedStyle(screen).gridArea).toBe('screen');
+    expect(getComputedStyle(button('player-caption')).display).toBe('block');
+    expect(getComputedStyle(panel).position).toBe('static');
+    expect(panel.hidden).toBe(false);
+    expect(handle.tabIndex).toBe(-1);
+    expect(video.slider.getAttribute('aria-orientation')).toBe('horizontal');
+    expect(getComputedStyle(video.slider).writingMode).toBe('horizontal-tb');
+    expect(getComputedStyle(video.slider).direction).toBe('ltr');
+    expect(getComputedStyle(button('song-slower')).gridArea).toBe('slower');
+    expect(getComputedStyle(button('song-faster')).gridArea).toBe('faster');
+    click('song-slower');
+    expect(video.setPlaybackRate).toHaveBeenLastCalledWith(0.95);
+    versions.hidden = false;
+    expect(getComputedStyle(button('player-caption')).display).toBe('none');
+    expect(getComputedStyle(versions).gridArea).toBe('versions');
+    expect(getComputedStyle(versions).overflowX).toBe('auto');
+    const active = document.createElement('button');
+    active.setAttribute('aria-pressed', 'true');
+    versions.append(active);
+    Object.defineProperties(versions, { scrollWidth: { value: 380 }, clientWidth: { value: 204 } });
+    versions.getBoundingClientRect = () => new DOMRect(58, 240, 204, 44);
+    active.getBoundingClientRect = () => new DOMRect(300, 240, 80, 38);
+    document.documentElement.scrollTop = 42;
+    video.player.revealVersion();
+    expect(versions.scrollLeft).toBe(118);
+    expect(document.documentElement.scrollTop).toBe(42);
+    portrait.matches = false;
+    portrait.dispatchEvent(new Event('change'));
+    expect(getComputedStyle(panel).position).toBe('fixed');
+    expect(handle.tabIndex).toBe(0);
+    expect(video.slider.getAttribute('aria-orientation')).toBe('vertical');
+    expect(getComputedStyle(video.slider).writingMode).toBe('vertical-lr');
+    expect(screen.firstChild).toBe(mount);
+    expect(selected()).toHaveLength(1);
+    expect(video.pauseVideo).not.toHaveBeenCalled();
+  } finally {
+    document.documentElement.scrollTop = 0;
+    video.player.clear();
+    vi.unstubAllGlobals();
+  }
 });
 
 it('drags the tools by their title, clamps to the window and restores the anchor with Home', async () => {
