@@ -123,6 +123,18 @@ it('uploads to the library without a song and can archive and restore the book',
   expect(catalog[0].archived).toBe(false);
 });
 
+it('preserves the manual page choice while searching within the same shelf', () => {
+  const scores = bindScores();
+  scores.connect('alice', cloud, false);
+  scores.pick('Studies');
+  el('#score-books input').value = '3';
+  el('#score-search').value = 'night';
+  el('#score-search').dispatchEvent(new Event('input'));
+  expect(el('#score-books input').value).toBe('3');
+  expect(el('#score-matches').textContent).toContain('p. 2');
+  scores.connect(null, undefined, false);
+});
+
 it('links a suggested page, retains audio on save and unlinks without removing the PDF', async () => {
   const scores = bindScores();
   scores.connect('alice', cloud, false);

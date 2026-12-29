@@ -297,8 +297,7 @@ function bindTrainer(store: Store): void {
     if (hasStage1) syncStage(1, t.stages[1]);
   };
 
-  store.subscribe(syncTrainer);
-  syncTrainer(store.get());
+  store.observe(['trainer'], syncTrainer);
 }
 
 /** Bind the alternating audible/silent measure cycle. */
@@ -339,8 +338,7 @@ function bindGapClick(store: Store): void {
     byId('gap-click-unit').textContent = gap.clickBars === 1 ? 'bar' : 'bars';
     byId('gap-bars-unit').textContent = gap.gapBars === 1 ? 'bar' : 'bars';
   };
-  store.subscribe(sync);
-  sync(store.get());
+  store.observe(['gapClick'], sync);
 }
 
 /** Build a row of sound buttons that update a specific field via onSelect */
@@ -465,8 +463,7 @@ function bindPolyVoices(store: Store, callbacks: ControlsCallbacks): void {
       rows[i].dot.classList.toggle('off', !voice.enabled);
     });
   };
-  store.subscribe(sync);
-  sync(store.get());
+  store.observe(['polyrhythm'], sync);
 }
 
 /** Theme cards use real palette/type/shape samples instead of an opaque select. */
@@ -511,8 +508,7 @@ function bindThemePicker(store: Store): void {
       card.setAttribute('aria-checked', String(selected));
     }
   };
-  store.subscribe(sync);
-  sync(store.get());
+  store.observe(['theme'], sync);
 }
 
 /** Binds the static settings panel markup to the store */
@@ -532,7 +528,9 @@ export function bindControls(store: Store, callbacks: ControlsCallbacks): void {
       ? '0.00 s · in sync'
       : `${value > 0 ? '+' : '−'}${Math.abs(value).toFixed(2)} s · ${value > 0 ? 'highlight later' : 'highlight earlier'}`;
   audioOffsetSlider.addEventListener('input', () => {
-    store.update({ audioOffsetSec: snapAudioOffset(-Number(audioOffsetSlider.value)) });
+    const audioOffsetSec = snapAudioOffset(-Number(audioOffsetSlider.value));
+    audioOffsetSlider.value = (-audioOffsetSec).toFixed(2);
+    store.update({ audioOffsetSec });
   });
   audioOffsetReset.addEventListener('click', () => store.update({ audioOffsetSec: 0 }));
 
@@ -614,28 +612,17 @@ export function bindControls(store: Store, callbacks: ControlsCallbacks): void {
     }
   });
 
-  // --- Reflect state back into static controls ---
-  store.subscribe((s) => {
-    syncSoundSeg(soundSeg, s);
+  store.observe(['sound', 'voiceCount', 'bpm', 'subdivision'], s => syncSoundSeg(soundSeg, s));
+  store.observe(['clickVolume'], s => {
     for (const btn of balanceSeg.querySelectorAll<HTMLButtonElement>('.seg-btn')) {
-      btn.classList.toggle('selected', (btn.dataset.value as ClickVolume) === s.clickVolume);
+      btn.classList.toggle('selected', btn.dataset.value === s.clickVolume);
     }
-    volumeSlider.value = String(Math.round(s.volume * 100));
-    audioOffsetSlider.value = (-s.audioOffsetSec).toFixed(2);
-    syncSliderColor(-s.audioOffsetSec);
-    audioOffsetValue.value = formatAudioOffset(-s.audioOffsetSec);
-    audioOffsetValue.textContent = formatAudioOffset(-s.audioOffsetSec);
   });
-
-  // Initial render
-  const s = store.get();
-  syncSoundSeg(soundSeg, s);
-  for (const btn of balanceSeg.querySelectorAll<HTMLButtonElement>('.seg-btn')) {
-    btn.classList.toggle('selected', (btn.dataset.value as ClickVolume) === s.clickVolume);
-  }
-  volumeSlider.value = String(Math.round(s.volume * 100));
-  audioOffsetSlider.value = (-s.audioOffsetSec).toFixed(2);
-  syncSliderColor(-s.audioOffsetSec);
-  audioOffsetValue.value = formatAudioOffset(-s.audioOffsetSec);
-  audioOffsetValue.textContent = formatAudioOffset(-s.audioOffsetSec);
+  store.observe(['volume'], s => { volumeSlider.value = String(Math.round(s.volume * 100)); });
+  store.observe(['audioOffsetSec'], s => {
+    const offset = -s.audioOffsetSec;
+    audioOffsetSlider.value = offset.toFixed(2);
+    syncSliderColor(offset);
+    audioOffsetValue.value = formatAudioOffset(offset);
+  });
 }

@@ -1,10 +1,10 @@
+import { polyEventsForCycle } from './audio/poly-clock';
 import { describe, expect, it } from 'vitest';
 import {
   advance,
   audioTimeForVisualTime,
   countSyllable,
   MetronomeEngine,
-  polyEventsForCycle,
   tickKind,
   voiceTooFast,
 } from './audio/engine';
@@ -18,7 +18,7 @@ import {
   togglePolyMute,
   type Settings,
 } from './state';
-import { secondsToNextStep, trainerAtMax, trainerProgress, trainerTargetBpm } from './trainer';
+import { trainerStatus, trainerTargetBpm } from './trainer';
 import { gapClickPhase, isGapEntryTick, isGapMeasure, randomGapStart } from './gap-click';
 import { normalizeDeltaDeg } from './ui/circle';
 
@@ -270,8 +270,8 @@ describe('speed trainer', () => {
 
   it('stops at maxBpm', () => {
     expect(trainerTargetBpm(100, 100, p)).toBe(130);
-    expect(trainerAtMax(130, 100, p)).toBe(true);
-    expect(trainerAtMax(125, 100, p)).toBe(false);
+    expect(trainerStatus(100, 60, p, 130).text).toContain('target reached');
+    expect(trainerStatus(100, 50, p, 125).text).toContain('+5');
   });
 
   it('without maxBpm it is capped by the global limit of 300', () => {
@@ -281,15 +281,16 @@ describe('speed trainer', () => {
 
   it('maxBpm below the starting tempo does not lower the tempo', () => {
     expect(trainerTargetBpm(150, 50, p)).toBe(150);
-    // A ceiling at or below the starting tempo is unreachable and treated
-    // as no cap, so the trainer keeps cycling rather than flagging max.
-    expect(trainerAtMax(150, 150, p)).toBe(false);
+    expect(trainerStatus(150, 0, p, 150).text).toContain('target reached');
   });
 
-  it('progress and time until the next step', () => {
-    expect(trainerProgress(3, 100, p)).toBeCloseTo(0.3);
-    expect(trainerProgress(13, 100, p)).toBeCloseTo(0.3);
-    expect(secondsToNextStep(3, 100, p)).toBeCloseTo(7);
+  it('resolves the stage once for the ring, the countdown and the final partial step', () => {
+    expect(trainerStatus(100, 3, p, 100).progress).toBeCloseTo(0.3);
+    expect(trainerStatus(100, 13, p, 105).progress).toBeCloseTo(0.3);
+    expect(trainerStatus(100, 3, p, 100).text).toBe('100 BPM · +5 in 7s');
+    expect(trainerStatus(128, 0, p, 128).text).toBe('128 BPM · +2 in 10s');
+    expect(trainerTargetBpm(100, 10 - 1e-12, p)).toBe(105);
+    expect(trainerStatus(300, 0, { stages: [{ ...p.stages[0], maxBpm: null }] }, 300).progress).toBe(1);
   });
 
   it('two-stage: advances to stage 2 after stage 1 completes', () => {
@@ -305,8 +306,8 @@ describe('speed trainer', () => {
     expect(trainerTargetBpm(100, 60, two)).toBe(130);
     // 15s into stage 2 → +10 BPM
     expect(trainerTargetBpm(100, 75, two)).toBe(140);
-    expect(trainerAtMax(200, 100, two)).toBe(true);
-    expect(trainerAtMax(150, 100, two)).toBe(false);
+    expect(trainerStatus(100, 165, two, 200).text).toContain('target reached');
+    expect(trainerStatus(100, 90, two, 150).text).toContain('+10 in 15s');
   });
 });
 

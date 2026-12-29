@@ -358,8 +358,8 @@ to the player.
 - **Exercise layout**: the exercise sheet sits directly below the circle.
   Settings panels follow the exercise and sit above the keyboard and gesture
   hints. Gap works in both metronome and exercise modes.
-- **Works offline**: a PWA service worker precaches the app after the
-  first visit; it can be installed to the home screen.
+- **Offline mode**. The service worker caches the app and English voice
+  samples on the first visit. You can install the app on the home screen.
 - **Sessions** work independently of playback. Tap the clock beside Settings,
   then 1h or 2h beside Practice, Rehearsal, Lesson or Performance. The clock
   shows remaining hours and minutes. Tap it to finish early or add 30, 60 or
@@ -389,6 +389,15 @@ npm run build    # static build in dist/ — deployable to any static hosting
 
 Pushes to `main` are deployed to GitHub Pages automatically
 (`.github/workflows/deploy.yml`: tests → build → publish).
+
+### Timing tests
+
+Run `npm test -- src/audio/engine.test.ts src/songs/media-beat.test.ts`
+to check click scheduling and media sync with a controlled clock. The
+seeded cases vary tempo, meter, subdivisions, timing offsets and timer
+jitter. Other cases simulate stalled frames and tab sleep. These tests
+check scheduled timestamps. Measuring speaker or Bluetooth latency
+requires a physical device.
 
 ### Google sign-in and sync
 
@@ -460,11 +469,13 @@ src/
 ├── state.ts             — Settings type, Store (subscriptions + localStorage persistence)
 ├── router.ts            — client-side routing: URL ↔ AppMode via History API + GoatCounter
 ├── trainer.ts           — pure speed-trainer logic (multi-stage tempo ramp)
+├── gap-click.ts         — silent bars and transitions between gap cycles
 ├── practice/            — practice totals, local queue and optional Firebase adapter
 ├── songs/               — song and video validation, click settings and YouTube player
 ├── wake-lock.ts         — Screen Wake Lock helper for the stage view
 ├── audio/
-│   ├── engine.ts        — lookahead tick scheduler (precise AudioContext clock), polyrhythm loop
+│   ├── engine.ts        — playback lifecycle and lookahead scheduler
+│   ├── poly-clock.ts    — polyrhythm pulse ordering, phase and display state
 │   └── sounds.ts        — synthesized timbres (clicks + drum kit) via oscillators
 ├── content/
 │   ├── manifest.ts      — loads exercise descriptors from public/content/
@@ -480,11 +491,11 @@ src/
 
 ### Key decisions
 
-- **Sound scheduling** is driven by a lookahead scheduler ("A Tale of Two
-  Clocks") — a cheap `setInterval` schedules clicks ~120 ms ahead against the
-  precise `AudioContext.currentTime` clock, so the tempo never drifts with
-  browser timer jitter. The optional audio-sync offset shifts only the sound
-  onset while leaving the visual beat timeline unchanged.
+- **Sound scheduling** uses `AudioContext.currentTime` to schedule clicks
+  about 120 ms ahead. After a stall the engine skips expired sounds and
+  resumes on the beat grid. The audio offset shifts sound relative to
+  that grid. Stage and exercise progress follow the current visual beat,
+  so scheduling the next bar early never advances the exercise early.
 
 - **Client-side routing** uses `history.pushState` / `replaceState` so mode
   switches change the URL without a page reload. On GitHub Pages a

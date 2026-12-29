@@ -176,6 +176,8 @@ export class CircleView {
   /** Quiet wedges for subdivision clicks; main beats use the full beat sector. */
   private clickSubsectors: (SVGPathElement | null)[] = [];
   private clickSubsectorsEnabled = false;
+  private lastPolyPhase = 0;
+  private lastSlice = -1;
   private needle: SVGLineElement;
   private trainerRing: SVGCircleElement;
   private trainerRingLen: number;
@@ -486,6 +488,18 @@ export class CircleView {
     }, DIAL_BADGE_HIDE_MS);
   }
 
+  private renderBaseDots({ subdivision, beatStates, mutedSubs }: Settings) {
+    this.dots.forEach((dot, i) => {
+      const active = i === this.activeIndex ? ' active' : '';
+      if (i % subdivision === 0) {
+        dot.setAttribute('class', `dot dot-beat ${beatStates[i / subdivision] ?? 'normal'}${active}`);
+      } else {
+        const muted = isSubMuted(mutedSubs, Math.floor(i / subdivision), i % subdivision);
+        dot.setAttribute('class', `dot dot-sub${muted ? ' muted' : ''}${active}`);
+      }
+    });
+  }
+
   /** Rebuilds the dots to match the current settings (call on every change) */
   render(settings: Settings): void {
     const { beats, subdivision, beatStates, mutedSubs, bpm } = settings;
@@ -498,15 +512,7 @@ export class CircleView {
     if (beats !== this.beats || subdivision !== this.subdivision) {
       this.rebuild(beats, subdivision);
     }
-    this.dots.forEach((dot, i) => {
-      const active = i === this.activeIndex ? ' active' : '';
-      if (i % subdivision === 0) {
-        dot.setAttribute('class', `dot dot-beat ${beatStates[i / subdivision] ?? 'normal'}${active}`);
-      } else {
-        const muted = isSubMuted(mutedSubs, Math.floor(i / subdivision), i % subdivision);
-        dot.setAttribute('class', `dot dot-sub${muted ? ' muted' : ''}${active}`);
-      }
-    });
+    this.renderBaseDots(settings);
     // Colour each sector like its beat (accent / muted / normal); the opacity
     // that lights them is driven per-frame in tick().
     this.sectors.forEach((sector, j) => {
@@ -614,7 +620,7 @@ export class CircleView {
 
   /** Renders the base ring + voice rings (call on every change in polyrhythm mode) */
   renderPoly(settings: Settings): void {
-    const { beats, subdivision, beatStates, mutedSubs } = settings;
+    const { beats, subdivision } = settings;
     const voices = settings.polyrhythm.voices;
     const key = `${beats}:${subdivision}:${voices.map((v) => v.pulses).join(',')}`;
     if (!this.polyMode || key !== this.polyKey) {
@@ -622,15 +628,7 @@ export class CircleView {
       this.polyKey = key;
     }
     // Base meter ticks (outer ring) — beats + ghost subdivisions like the metronome
-    this.dots.forEach((dot, i) => {
-      const active = i === this.activeIndex ? ' active' : '';
-      if (i % subdivision === 0) {
-        dot.setAttribute('class', `dot dot-beat ${beatStates[i / subdivision] ?? 'normal'}${active}`);
-      } else {
-        const muted = isSubMuted(mutedSubs, Math.floor(i / subdivision), i % subdivision);
-        dot.setAttribute('class', `dot dot-sub${muted ? ' muted' : ''}${active}`);
-      }
-    });
+    this.renderBaseDots(settings);
     // Voice rings — a disabled voice is hidden entirely (dots + guide)
     voices.forEach((voice, v) => {
       const disabled = voice.enabled ? '' : ' disabled';
@@ -739,6 +737,9 @@ export class CircleView {
       this.needle.style.visibility = 'hidden';
       return;
     }
+    // A one-pulse voice has the same index on both sides of the wrap.
+    if (readout.phase < this.lastPolyPhase) this.clearPolyActive();
+    this.lastPolyPhase = readout.phase;
     this.setActive(readout.base);
     this.setPolyActiveVoices(readout.voices);
     const angle = readout.phase * 360;
@@ -830,19 +831,24 @@ export class CircleView {
 
   /** Cross-fade the highlight from the current click slice into the next one. */
   private updateClickSubsectors(index: number, subIndex: number, fraction: number): void {
-    for (const sector of this.clickSubsectors) if (sector) sector.style.opacity = '0';
     if (!this.clickSubsectorsEnabled) return;
+    // At most two slices were lit by the previous frame, even on an 8×8 grid.
+    if (this.lastSlice !== index) {
+      for (const i of [this.lastSlice, this.lastSlice + 1]) {
+        const previous = this.clickSubsectors[i];
+        if (previous) previous.style.opacity = '0';
+      }
+      this.lastSlice = index;
+    }
 
     const progress = Math.min(1, Math.max(0, fraction));
     const flow = progress * progress * (3 - 2 * progress); // smoothstep
     const current = subIndex > 0 ? this.clickSubsectors[index] : null;
     const next = subIndex + 1 < this.subdivision ? this.clickSubsectors[index + 1] : null;
-    if (current && !current.classList.contains('muted')) {
-      current.style.opacity = String(CLICK_SUBSECTOR_MAX_OPACITY * (1 - flow));
-    }
-    if (next && !next.classList.contains('muted')) {
-      next.style.opacity = String(CLICK_SUBSECTOR_MAX_OPACITY * flow);
-    }
+    if (current) current.style.opacity = current.classList.contains('muted') ? '0'
+      : String(CLICK_SUBSECTOR_MAX_OPACITY * (1 - flow));
+    if (next) next.style.opacity = next.classList.contains('muted') ? '0'
+      : String(CLICK_SUBSECTOR_MAX_OPACITY * flow);
   }
 
   /** Progress toward the next trainer speed-up, 0..1; null hides the ring */

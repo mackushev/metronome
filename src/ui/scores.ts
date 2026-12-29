@@ -115,6 +115,36 @@ export function bindScores(practice?: () => ScorePractice | undefined) {
     }
   }
 
+  function renderMatches(books: Score[]) {
+    const matches = el('matches');
+    matches.replaceChildren();
+    const query = search.value.trim();
+    matches.hidden = !query || !books.length;
+    if (query && books.length) {
+      const hits = findPages(books, query, artist);
+      const heading = document.createElement('strong');
+      heading.textContent = hits.length ? 'Matching pages · ' + hits.length : 'No matches. Choose a PDF below.';
+      matches.append(heading);
+      let offset = 0;
+      function more() {
+        for (const hit of hits.slice(offset, offset + 8)) {
+          const ref = { id: hit.id, page: hit.page };
+          const book = catalog.find(b => b.id === ref.id);
+          const item = row(thumbs.create(uid, book?.cover, ref), hit.name + ' · p. ' + hit.page,
+            hit.excerpt || 'File name', () => view(ref, picking, !screen.hidden));
+          if (picking) item.append(button('Link page', () => picking?.(ref)));
+          matches.append(item);
+        }
+        offset += 8;
+        if (hits.length > offset) {
+          const b = button('More matches', () => { b.remove(); more(); });
+          matches.append(b);
+        }
+      }
+      more();
+    }
+  }
+
   function render() {
     const managing = !picking && (screen.hidden || organizing);
     // Keep every Drive ID available to existing song links and to Manage.
@@ -147,34 +177,11 @@ export function bindScores(practice?: () => ScorePractice | undefined) {
     el('all').hidden = empty;
     search.hidden = empty;
     el('all').textContent = archived ? 'Archived PDFs' : 'All PDFs';
-    const matches = el('matches'), list = el('books');
-    matches.replaceChildren();
+    const searchable = books.filter(book => !copies.has(book.id));
+    search.oninput = () => { artist = ''; renderMatches(searchable); };
+    renderMatches(searchable);
+    const list = el('books');
     list.replaceChildren();
-    const query = search.value.trim();
-    matches.hidden = !query || empty;
-    if (query && !empty) {
-      const hits = findPages(books.filter(book => !copies.has(book.id)), query, artist);
-      const heading = document.createElement('strong');
-      heading.textContent = hits.length ? 'Matching pages · ' + hits.length : 'No matches. Choose a PDF below.';
-      matches.append(heading);
-      let offset = 0;
-      function more() {
-        for (const hit of hits.slice(offset, offset + 8)) {
-          const ref = { id: hit.id, page: hit.page };
-          const book = catalog.find(b => b.id === ref.id);
-          const item = row(thumbs.create(uid, book?.cover, ref), hit.name + ' · p. ' + hit.page,
-            hit.excerpt || 'File name', () => view(ref, picking, !screen.hidden));
-          if (picking) item.append(button('Link page', () => picking?.(ref)));
-          matches.append(item);
-        }
-        offset += 8;
-        if (hits.length > offset) {
-          const b = button('More matches', () => { b.remove(); more(); });
-          matches.append(b);
-        }
-      }
-      more();
-    }
     for (const book of books) {
       const { id, pages, name } = book;
       const page = !screen.hidden && uid ? Math.min(lastPage(uid, id), pages) : 1;
@@ -329,7 +336,6 @@ export function bindScores(practice?: () => ScorePractice | undefined) {
   el('close').onclick = dismiss;
   dialog.oncancel = () => { picking = undefined; };
   el('archive').onclick = () => { archived = !archived; search.value = ''; render(); };
-  search.oninput = () => { artist = ''; render(); };
   el('manage').onclick = () => {
     organizing = !organizing;
     archived = false;

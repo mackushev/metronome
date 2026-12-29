@@ -23,7 +23,7 @@ describe('smoke: the app mounts', () => {
         return Promise.resolve();
       }
       createGain() {
-        return { gain: { ...audioParam }, connect: () => this.destination };
+        return { gain: { ...audioParam }, connect: () => this.destination, disconnect() {} };
       }
       createOscillator() {
         return { type: '', frequency: { ...audioParam }, connect() {}, start() {}, stop() {} };
@@ -39,6 +39,12 @@ describe('smoke: the app mounts', () => {
       }
     };
     await import('./main');
+  });
+
+  it('ignores repeated Space keydown events when the key is held', () => {
+    const play = document.getElementById('play')!;
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', repeat: true }));
+    expect(play.classList.contains('playing')).toBe(false);
   });
 
   it('the circle is rendered: 4 beats with the first one accented', () => {

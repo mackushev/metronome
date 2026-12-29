@@ -88,14 +88,38 @@ describe('ExerciseView (jsdom integration)', () => {
     expect(document.getElementById('ex-topic-field')!.hidden).toBe(true);
     (document.getElementById('ex-next') as HTMLButtonElement).click();
     store.update({ exercise: { ...store.get().exercise, autoSec: 20 } });
-    view.setPlaying(true);
-    view.onMeasureStart();
+    view.tick(2, 2);
     expect(view.stageInfo().itemId).toBeNull();
     expect(view.stageInfo().remainingSec).toBeNull();
     expect(document.getElementById('ex-preview')!.hidden).toBe(true);
     chooseGroup('other');
     expect(store.get().exercise.currentId).toBe('0001-1');
-    view.setPlaying(false);
+    view.tick(null);
+  });
+
+  it('starts on the first real bar, waits for the downbeat and respects manual navigation', async () => {
+    const { store, view } = await mount();
+    const auto = (autoSec: number) => store.update({ exercise: { ...store.get().exercise, autoSec } });
+    auto(3);
+    view.tick(4); // count-in
+    expect(view.stageInfo().remainingSec).toBeNull();
+    view.tick(6.01, 6);
+    expect(view.stageInfo().remainingSec).toBeCloseTo(2.99);
+    view.tick(9.95, 8);
+    expect(view.stageInfo()).toMatchObject({ pending: true, itemId: '0001-1' });
+    auto(4);
+    view.tick(10.03, 10);
+    expect(view.stageInfo()).toMatchObject({ pending: false, itemId: '0001-2' });
+    view.tick(11.9, 10);
+    document.getElementById('ex-next')!.click();
+    view.tick(14.05, 14);
+    expect(view.stageInfo().itemId).toBe('0001-3');
+    view.tick(17.2, 16); // skipped frames, one transition
+    expect(view.stageInfo().itemId).toBe('0001-4');
+    view.tick(null);
+    expect(view.stageInfo().remainingSec).toBeNull();
+    view.tick(40, 40);
+    expect(view.stageInfo().remainingSec).toBe(4);
   });
 
   it('switching groups clears topic/pages and keeps previews inside the group', async () => {

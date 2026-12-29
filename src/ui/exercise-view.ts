@@ -45,14 +45,12 @@ export class ExerciseView {
 
   private loading: Promise<void> | null = null;
 
-  /** Timestamp (ms) when the current auto-advance interval started. */
-  private autoStartedAt = 0;
-
-  /** requestAnimationFrame handle for the progress bar animation. */
-  private rafId: number | undefined;
-
-  /** Whether the metronome is currently playing. Auto-advance only runs while playing. */
-  private playing = false;
+  /** Audio clock in seconds, unset during count-in and while stopped. */
+  private clock: number | null = null;
+  private barStart: number | undefined;
+  private autoStartedAt: number | null = null;
+  private stageCaption = '';
+  private stageState?: ExerciseState;
 
   /** Pending deferred render (requestAnimationFrame id). */
   private deferredRenderRaf: number | undefined;
@@ -62,15 +60,6 @@ export class ExerciseView {
 
   /** Cached next item so that advanceOnce uses the same item shown in preview (matters for random). */
   private cachedNextItem: Item | null = null;
-
-  /**
-   * True when the auto-advance countdown has expired but we are waiting for
-   * the next measure start (beat 0) before actually switching the exercise.
-   */
-  private pendingAdvance = false;
-
-  /** Whether auto-advance animation is active (replaces the old setInterval). */
-  private autoActive = false;
 
   private readonly root = byId<HTMLElement>('exercise-view');
   private readonly viewport = byId<HTMLDivElement>('ex-viewport');
@@ -131,15 +120,7 @@ export class ExerciseView {
       // The preview lives in the controls column with its own width.
       new ResizeObserver(() => this.refreshPreview()).observe(this.previewViewport);
     }
-    // Skip updates that don't touch this view (e.g. per-beat BPM ticks from the
-    // speed trainer, beat-state edits). `exercise` and `mode` are the only slices
-    // it consumes, and Store.update() gives them fresh identities on any patch.
-    let prevExercise = this.store.get().exercise;
-    let prevMode = this.store.get().mode;
-    this.store.subscribe((s) => {
-      if (s.exercise === prevExercise && s.mode === prevMode) return;
-      prevExercise = s.exercise;
-      prevMode = s.mode;
+    this.store.observe(['exercise', 'mode'], () => {
       this.syncControls();
       this.render();
     });
@@ -165,6 +146,7 @@ export class ExerciseView {
       this.loading = loadContent()
         .then((model) => {
           this.model = model;
+          this.stageState = undefined;
           this.populatePickers();
           this.resetStaleFilters();
           this.ensureCurrentInFilter();
@@ -193,19 +175,34 @@ export class ExerciseView {
 
   hide(): void {
     this.root.hidden = true;
-    this.stopAuto();
-    this.hideProgress();
+    this.tick(null);
     this.hidePreview();
   }
 
-  /**
-   * Called from main.ts when the metronome starts or stops.
-   * Auto-advance only ticks while the metronome is playing;
-   * starting the metronome resets the countdown.
-   */
-  setPlaying(playing: boolean): void {
-    this.playing = playing;
-    this.syncAuto();
+  /** Follow the displayed measure, never the scheduler's future lookahead.
+   * Using the audio clock also freezes the timer if the device suspends it. */
+  tick(now: number | null, measureStart?: number): void {
+    if (now === null || measureStart === undefined) {
+      if (this.clock !== null) this.hideProgress();
+      this.clock = this.autoStartedAt = null;
+      this.barStart = undefined;
+      return;
+    }
+    const first = this.clock === null;
+    const newBar = this.barStart !== measureStart;
+    this.clock = now;
+    this.barStart = measureStart;
+    if (first) this.syncAuto(measureStart);
+    if (this.autoStartedAt === null) return;
+    const sec = this.s().autoSec;
+    if (newBar && measureStart - this.autoStartedAt >= sec - 1e-6) {
+      this.autoStartedAt = measureStart;
+      this.advanceOnce();
+    }
+    const remaining = this.autoRemaining();
+    if (remaining === null) return;
+    this.progressFill.style.width = ((1 - remaining / sec) * 100).toFixed(1) + '%';
+    this.setCountdownBadge(remaining === 0 ? '⏎' : Math.ceil(remaining) + 's');
   }
 
   /** Items matching the current page/topic filter, in order. */
@@ -299,8 +296,7 @@ export class ExerciseView {
   /** Re-pick the preview and give a manually selected exercise a full interval. */
   private resetAutoAfterNavigation(): void {
     this.hidePreview();
-    this.pendingAdvance = false;
-    if (this.autoActive) this.autoStartedAt = performance.now();
+    if (this.autoStartedAt !== null) this.autoStartedAt = this.clock;
   }
 
   /** One auto-advance step within the current filter. */
@@ -311,20 +307,6 @@ export class ExerciseView {
     // Clear the preview first so the store update re-picks the *next* next item.
     this.hidePreview();
     if (target) this.patch({ currentId: target.id });
-    // Reset the progress timer for the next interval.
-    this.autoStartedAt = performance.now();
-    this.pendingAdvance = false;
-  }
-
-  /**
-   * Called from main.ts on every beat-0 (start of a new measure).
-   * If the auto-advance countdown has already elapsed, the exercise
-   * switches now — keeping the change aligned with the musical phrase.
-   */
-  onMeasureStart(): void {
-    if (this.pendingAdvance) {
-      this.advanceOnce();
-    }
   }
 
   /** Toggle auto-advance on/off via the header click. */
@@ -352,33 +334,13 @@ export class ExerciseView {
     this.patch({ autoSec: sec });
   }
 
-  private stopAuto(): void {
-    this.autoActive = false;
-    this.pendingAdvance = false;
-    this.stopProgressAnimation();
-  }
-
-  private syncAuto(): void {
-    const shouldRun = this.s().autoSec > 0 && !this.root.hidden && this.playing && this.filtered().length > 0;
-    if (!shouldRun) {
-      this.stopAuto();
+  private syncAuto(start = this.clock): void {
+    if (start === null || this.s().autoSec <= 0 || this.root.hidden || !this.currentItem()) {
+      this.autoStartedAt = null;
       this.hideProgress();
       return;
     }
-    // Already running: do NOT reset the countdown. syncControls() fires on every
-    // store change, and the speed trainer updates the BPM on every beat — if we
-    // restarted the timer here the countdown would never reach zero. The
-    // animation tick reads autoSec live, so an interval change still takes effect.
-    if (this.autoActive) return;
-    this.autoStartedAt = performance.now();
-    this.autoActive = true;
-    this.showProgress();
-    this.startProgressAnimation();
-  }
-
-  /* --- Progress bar & countdown animation --- */
-
-  private showProgress(): void {
+    this.autoStartedAt ??= start;
     this.progressBar.hidden = false;
   }
 
@@ -402,46 +364,8 @@ export class ExerciseView {
       badge.className = 'ex-countdown-badge';
       this.caption.appendChild(badge);
     }
-    badge.textContent = ` · ${text}`;
-  }
-
-  private startProgressAnimation(): void {
-    this.stopProgressAnimation();
-    const tick = () => {
-      const sec = this.s().autoSec;
-      if (sec <= 0 || !this.autoActive) {
-        this.hideProgress();
-        return;
-      }
-      const elapsed = (performance.now() - this.autoStartedAt) / 1000;
-      const remaining = Math.max(0, sec - elapsed);
-
-      if (remaining <= 0 && !this.pendingAdvance) {
-        // Countdown expired — mark as pending; the actual switch happens
-        // on the next measure start (beat 0) via onMeasureStart().
-        this.pendingAdvance = true;
-      }
-
-      // While pending, keep the bar full and show "waiting…" instead of 0s.
-      if (this.pendingAdvance) {
-        this.progressFill.style.width = '100%';
-        this.setCountdownBadge('⏎');
-      } else {
-        const fraction = Math.min(elapsed / sec, 1);
-        this.progressFill.style.width = `${(fraction * 100).toFixed(1)}%`;
-        this.setCountdownBadge(`${Math.ceil(remaining)}s`);
-      }
-
-      this.rafId = requestAnimationFrame(tick);
-    };
-    this.rafId = requestAnimationFrame(tick);
-  }
-
-  private stopProgressAnimation(): void {
-    if (this.rafId !== undefined) {
-      cancelAnimationFrame(this.rafId);
-      this.rafId = undefined;
-    }
+    const label = ` · ${text}`;
+    if (badge.textContent !== label) badge.textContent = label;
   }
 
   /* --- Next exercise preview --- */
@@ -718,20 +642,19 @@ export class ExerciseView {
 
   /** Seconds until the next auto-advance, or null when auto-advance is off. */
   private autoRemaining(): number | null {
-    if (!this.autoActive || this.s().autoSec <= 0) return null;
-    const elapsed = (performance.now() - this.autoStartedAt) / 1000;
-    return Math.max(0, this.s().autoSec - elapsed);
+    if (this.autoStartedAt === null || this.clock === null) return null;
+    return Math.max(0, this.s().autoSec - (this.clock - this.autoStartedAt));
   }
 
   stageInfo(): ExerciseStageInfo {
     const item = this.currentItem();
-    const list = this.filtered();
-    const pos = item ? list.findIndex((it) => it.id === item.id) + 1 : 0;
-    return {
-      itemId: item?.id ?? null,
-      caption: item ? `${item.title ? `${item.title} · ` : ''}${pos}/${list.length}` : '',
-      remainingSec: this.autoRemaining(),
-      pending: this.pendingAdvance,
-    };
+    if (this.stageState !== this.s()) {
+      this.stageState = this.s();
+      const list = this.filtered();
+      const pos = item ? list.findIndex(it => it.id === item.id) + 1 : 0;
+      this.stageCaption = item ? `${item.title ? item.title + ' · ' : ''}${pos}/${list.length}` : '';
+    }
+    const remainingSec = this.autoRemaining();
+    return { itemId: item?.id ?? null, caption: this.stageCaption, remainingSec, pending: remainingSec === 0 };
   }
 }

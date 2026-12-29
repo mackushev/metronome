@@ -1,5 +1,6 @@
 import { CLICK_VOLUME_FACTOR, isSubMuted, type Settings, type SoundName } from '../state';
-import { isGapEntryTick, isGapMeasure, randomGapStart } from '../gap-click';
+import { GapCycle } from '../gap-click';
+import { BASE_STREAM, PolyClock, type PolyReadout } from './poly-clock';
 import { scheduleSound, type TickKind } from './sounds';
 
 export interface Position {
@@ -7,49 +8,6 @@ export interface Position {
   subIndex: number;
   /** This tick belongs to a silent Gap Click measure. */
   gap?: boolean;
-}
-
-/**
- * One pulse in a polyrhythm cycle. `stream` is -1 for the base meter (the
- * metronome beats) or 0..n-1 for a limb voice. `offset` is its position 0..1
- * around the cycle.
- */
-export interface PolyEvent {
-  stream: number;
-  index: number;
-  offset: number;
-}
-
-/** The base meter stream id (the audible "main rhythm" ticks). */
-export const BASE_STREAM = -1;
-
-/**
- * All pulses of one polyrhythm cycle, sorted by their position around the cycle.
- * The base meter fires `baseTicks` evenly spaced ticks (beats × subdivision);
- * each voice fires its own pulse count in the very same span. The shared downbeat
- * (offset 0) yields one event per stream; the base meter sorts first so the
- * downbeat reads as a beat.
- */
-export function polyEventsForCycle(baseTicks: number, voicePulses: number[]): PolyEvent[] {
-  const events: PolyEvent[] = [];
-  for (let i = 0; i < baseTicks; i++)
-    events.push({ stream: BASE_STREAM, index: i, offset: i / baseTicks });
-  voicePulses.forEach((pulses, v) => {
-    for (let j = 0; j < pulses; j++) events.push({ stream: v, index: j, offset: j / pulses });
-  });
-  // Sort by time; on a tie order by stream so the base meter (-1) comes first.
-  events.sort((x, y) => x.offset - y.offset || x.stream - y.stream);
-  return events;
-}
-
-/** UI read-out for the polyrhythm circle: needle phase and the last fired pulses. */
-export interface PolyReadout {
-  /** 0..1 position around the circle for the sweeping needle */
-  phase: number;
-  /** Index of the most recently sounded base-meter tick, or -1 */
-  base: number;
-  /** Index of the most recently sounded pulse in each voice, or -1 */
-  voices: number[];
 }
 
 /** Pure transition to the next tick; extracted for tests */
@@ -119,17 +77,9 @@ export function tickKind(settings: Settings, pos: Position): TickKind | 'silent'
 interface ScheduledTick extends Position {
   time: number;
   intervalSec: number;
+  measureStart?: number;
   /** When set, this is a count-in beat and the number to display (N..1). */
   countIn?: number;
-}
-
-/** A polyrhythm pulse already committed to the audio clock (for the UI read-out) */
-interface PolyScheduled {
-  time: number;
-  stream: number;
-  index: number;
-  cycleStart: number;
-  cycleDur: number;
 }
 
 const LOOKAHEAD_SEC = 0.12;
@@ -147,17 +97,13 @@ export class MetronomeEngine {
   private master: GainNode | null = null;
   private timer: number | null = null;
   private nextTime = 0;
+  private measureStart = 0;
   private pos: Position = { beatIndex: 0, subIndex: 0 };
   private scheduled: ScheduledTick[] = [];
 
-  // Gap Click is evaluated once per measure, so toggling/changing it cannot
-  // cut a bar in half. A newly enabled cycle always begins at measure 0.
-  private gapMeasureIndex = 0;
-  private gapMeasureMuted = false;
-  private gapEntryMeasure = false;
-  private gapWasEnabled = false;
-  private gapRandomStart: number | undefined;
-  private gapRandomEndedCycle = false;
+  private gap = new GapCycle();
+  private poly = new PolyClock();
+  private watchdog: number | undefined;
 
   // Count-in: whole beats still to play before real measure 0 begins, and the
   // total we started with (so we can derive the swept beat index for the UI).
@@ -170,13 +116,6 @@ export class MetronomeEngine {
   private voiceLoading = false;
   private voiceLoaded = false;
   private voiceFailed = false;
-
-  // Polyrhythm scheduling state
-  private polyEvents: PolyEvent[] = [];
-  private polyCursor = 0;
-  private polyCycleStart = Number.NaN;
-  private polyScheduled: PolyScheduled[] = [];
-  private polyKey = '';
 
   /** Called when each beat is scheduled (used by the speed trainer) */
   onBeatScheduled: ((audioTime: number, beatIndex: number) => void) | null = null;
@@ -216,7 +155,14 @@ export class MetronomeEngine {
         this.onAudioIssue?.('unsupported');
         return null;
       }
-      this.ctx = new Ctor();
+      try {
+        this.ctx = new Ctor();
+      } catch {
+        this.onAudioIssue?.('unsupported');
+        return null;
+      }
+    }
+    if (!this.master) {
       this.master = this.ctx.createGain();
       this.master.gain.value = this.getSettings().volume;
       this.master.connect(this.ctx.destination);
@@ -230,12 +176,8 @@ export class MetronomeEngine {
     if (!ctx) return;
     this.pos = { beatIndex: 0, subIndex: 0 };
     this.scheduled = [];
-    this.gapMeasureIndex = 0;
-    this.gapMeasureMuted = false;
-    this.gapEntryMeasure = false;
-    this.gapWasEnabled = false;
-    this.gapRandomStart = undefined;
-    this.gapRandomEndedCycle = false;
+    this.gap = new GapCycle();
+    this.poly = new PolyClock();
     // A one-bar count-in precedes real playback in the modes where it helps you
     // get ready: exercises, and the metronome while the speed trainer is on.
     // Plain metronome and polyrhythm start immediately.
@@ -243,36 +185,36 @@ export class MetronomeEngine {
     const wantsCountIn = s0.mode === 'exercises' || (s0.mode === 'metronome' && s0.trainer.enabled);
     this.countInTotal = wantsCountIn ? s0.beats : 0;
     this.countInRemaining = this.countInTotal;
-    this.polyScheduled = [];
-    this.polyCursor = 0;
-    this.polyCycleStart = Number.NaN;
-    this.polyKey = '';
-    // The context clock may stand still until resume() completes — wait for it,
-    // otherwise a burst of catch-up clicks piles up
-    this.nextTime = Number.POSITIVE_INFINITY;
+    // Each run owns a distinct output. A late resume or timeout from an
+    // earlier run must never start, mute or report failure for a new one.
+    const output = this.master;
+    const blocked = () => {
+      if (this.master !== output) return;
+      this.stop();
+      this.onAudioIssue?.('blocked');
+    };
+    this.nextTime = Infinity;
     this.timer = window.setInterval(() => this.schedule(), TIMER_MS);
-    void ctx
-      .resume()
-      .then(() => {
-        if (!this.running) return;
-        const offset = this.getSettings().audioOffsetSec;
-        // For an early audio offset, keep the first sound in the future while
-        // preserving the requested lead over the first visual beat.
-        this.nextTime = this.ctx!.currentTime + 0.08 - Math.min(0, offset);
-        this.schedule();
-      })
-      .catch(() => this.onAudioIssue?.('blocked'));
-    // Watchdog: autoplay policies may keep the context suspended without rejecting
-    window.setTimeout(() => {
-      if (this.running && this.ctx && this.ctx.state !== 'running') {
-        this.onAudioIssue?.('blocked');
-      }
+    this.watchdog = window.setTimeout(() => {
+      if (ctx.state !== 'running') blocked();
     }, 1500);
+    void ctx.resume().then(() => {
+      if (this.master !== output) return;
+      window.clearTimeout(this.watchdog);
+      const offset = this.getSettings().audioOffsetSec;
+      this.nextTime = ctx.currentTime + 0.08 - Math.min(0, offset);
+      this.schedule();
+    }, blocked);
   }
 
   stop(): void {
     if (this.timer !== null) window.clearInterval(this.timer);
+    window.clearTimeout(this.watchdog);
     this.timer = null;
+    // Already scheduled voices and clicks can start after stop(). Isolate
+    // them from both the speakers and the next playback session.
+    this.master?.disconnect();
+    this.master = null;
     this.scheduled = [];
   }
 
@@ -332,7 +274,7 @@ export class MetronomeEngine {
    * Current position for the UI: which tick is sounding and the fraction
    * of the way to the next one. Returns null when stopped or not yet started.
    */
-  position(): (Position & { fraction: number; countIn?: number }) | null {
+  position(): (Position & { fraction: number; countIn?: number; measureStart?: number }) | null {
     if (!this.ctx || !this.running) return null;
     const now = this.ctx.currentTime;
     let current: ScheduledTick | null = null;
@@ -347,269 +289,115 @@ export class MetronomeEngine {
       subIndex: current.subIndex,
       fraction,
       countIn: current.countIn,
+      measureStart: current.measureStart,
       gap: current.gap,
     };
   }
 
-  /**
-   * Polyrhythm read-out for the UI: the sweeping-needle phase (0..1 around the
-   * circle) plus the most recently sounded pulse index in each rhythm.
-   * Returns null when stopped or before the first cycle is scheduled.
-   */
   polyPosition(): PolyReadout | null {
     if (!this.ctx || !this.running) return null;
-    const now = this.ctx.currentTime;
-    let phase = 0;
-    let current: PolyScheduled | null = null;
-    let base = -1;
-    const voiceSettings = this.getSettings().polyrhythm.voices;
-    const voices = voiceSettings.map(() => -1);
-    for (const ev of this.polyScheduled) {
-      if (ev.time <= now) {
-        current = ev;
-        if (ev.stream === BASE_STREAM) base = ev.index;
-        // Disabled voices stay dark (they make no sound, so no highlight)
-        else if (ev.stream < voices.length && voiceSettings[ev.stream]?.enabled) {
-          voices[ev.stream] = ev.index;
-        }
-      } else break;
-    }
-    if (current && current.cycleDur > 0) {
-      phase = ((now - current.cycleStart) / current.cycleDur) % 1;
-      if (phase < 0) phase += 1;
-    }
-    return { phase, base, voices };
+    return this.poly.position(this.ctx.currentTime, this.getSettings());
   }
 
   private schedule(): void {
-    if (!this.running) return;
-    if (this.getSettings().mode === 'polyrhythm') {
-      this.schedulePoly();
+    if (!this.running || !Number.isFinite(this.nextTime)) return;
+    const now = this.ctx!.currentTime;
+    const settings = this.getSettings();
+    const poly = settings.mode === 'polyrhythm';
+    // A past visual marker may still own a future sound on a calibrated device.
+    const expiredBefore = now - Math.max(0, settings.audioOffsetSec);
+    this.master!.gain.value = settings.volume;
+    if (this.countInRemaining > 0) {
+      const end = this.nextTime + this.countInRemaining * 60 / settings.bpm;
+      if (end < expiredBefore) {
+        this.nextTime = end;
+        this.countInRemaining = 0;
+      }
+    }
+    // Bound catch-up after sleep to one bar. Skip whole bars algebraically,
+    // keeping the current grid phase without replaying expired callbacks.
+    const barSec = 60 / settings.bpm * settings.beats;
+    const missed = Math.floor((expiredBefore - this.nextTime) / barSec);
+    if (missed > 0 && !this.countInRemaining) {
+      this.nextTime += missed * barSec;
+      this.measureStart += missed * barSec;
+      if (!poly) this.gap.skip(missed, settings.gapClick);
+    }
+    const horizon = now + LOOKAHEAD_SEC - Math.min(0, settings.audioOffsetSec);
+    while (this.nextTime < horizon) {
+      const s = this.getSettings();
+      const onset = audioTimeForVisualTime(this.nextTime, s.audioOffsetSec);
+      // Web Audio would play every past start immediately, as one loud burst.
+      const audible = onset >= now;
+      if (poly) this.schedulePulse(s, onset, audible);
+      else this.scheduleTick(s, onset, audible);
+    }
+    if (poly) this.poly.consume(now);
+    // Always retain the current tick until its successor has actually begun.
+    while (this.scheduled.length > 1 && this.scheduled[1].time <= now) this.scheduled.shift();
+  }
+
+  private scheduleTick(s: Settings, onset: number, audible: boolean) {
+    if (this.countInRemaining > 0) {
+      const intervalSec = 60 / s.bpm;
+      const beatIndex = (this.countInTotal - this.countInRemaining) % s.beats;
+      if (audible) scheduleSound(this.ctx!, this.master!, s.sound, 'accent', onset, TICK_BEAT_LEVEL);
+      this.scheduled.push({
+        beatIndex, subIndex: 0, time: this.nextTime, intervalSec, countIn: this.countInRemaining--,
+      });
+      this.nextTime += intervalSec;
       return;
     }
-    const ctx = this.ctx!;
-    while (
-      this.nextTime < ctx.currentTime + LOOKAHEAD_SEC ||
-      audioTimeForVisualTime(this.nextTime, this.getSettings().audioOffsetSec) <
-        ctx.currentTime + LOOKAHEAD_SEC
-    ) {
-      const s = this.getSettings();
 
-      // Count-in phase: one accent click per beat, no subdivisions, and none of
-      // the measure-start callbacks (trainer / exercise auto-advance stay put
-      // until real playback begins).
-      if (this.countInRemaining > 0) {
-        const beatInterval = 60 / this.getSettings().bpm;
-        const idx = (this.countInTotal - this.countInRemaining) % s.beats;
-        this.master!.gain.value = s.volume;
-        scheduleSound(
-          ctx,
-          this.master!,
-          s.sound,
-          'accent',
-          audioTimeForVisualTime(this.nextTime, s.audioOffsetSec),
-          TICK_BEAT_LEVEL,
-        );
-        this.scheduled.push({
-          beatIndex: idx,
-          subIndex: 0,
-          time: this.nextTime,
-          intervalSec: beatInterval,
-          countIn: this.countInRemaining,
-        });
-        this.countInRemaining -= 1;
-        this.nextTime += beatInterval;
-        continue;
+    if (this.pos.beatIndex >= s.beats) this.pos = { beatIndex: 0, subIndex: 0 };
+    if (this.pos.subIndex >= s.subdivision) this.pos = { ...this.pos, subIndex: 0 };
+    const { beatIndex, subIndex } = this.pos;
+    if (subIndex === 0) {
+      if (beatIndex === 0) {
+        this.measureStart = this.nextTime;
+        this.gap.begin(s.gapClick);
       }
-
-      // Settings may change on the fly — keep the position within the grid
-      if (this.pos.beatIndex >= s.beats) this.pos = { beatIndex: 0, subIndex: 0 };
-      if (this.pos.subIndex >= s.subdivision) this.pos = { ...this.pos, subIndex: 0 };
-
-      if (this.pos.subIndex === 0) {
-        if (this.pos.beatIndex === 0) {
-          if (s.mode !== 'polyrhythm' && s.gapClick.enabled) {
-            const previousMeasureWasGap = this.gapMeasureMuted;
-            if (!this.gapWasEnabled) {
-              this.gapMeasureIndex = 0;
-              this.gapRandomStart = undefined;
-              this.gapRandomEndedCycle = false;
-            }
-            const cycleBars = s.gapClick.clickBars + s.gapClick.gapBars;
-            if (s.gapClick.random && this.gapMeasureIndex % cycleBars === 0) {
-              // Keep separate random gaps from merging across a cycle boundary:
-              // every silent run must remain exactly `gapBars` measures long.
-              this.gapRandomStart = randomGapStart(
-                s.gapClick,
-                Math.random,
-                this.gapRandomEndedCycle ? 1 : 0,
-              );
-              this.gapRandomEndedCycle = this.gapRandomStart === s.gapClick.clickBars;
-            }
-            this.gapMeasureMuted = isGapMeasure(
-              this.gapMeasureIndex,
-              s.gapClick,
-              s.gapClick.random ? this.gapRandomStart : undefined,
-            );
-            this.gapEntryMeasure = this.gapMeasureMuted && !previousMeasureWasGap;
-            this.gapWasEnabled = true;
-          } else {
-            this.gapMeasureMuted = false;
-            this.gapEntryMeasure = false;
-            this.gapWasEnabled = false;
-            this.gapRandomStart = undefined;
-            this.gapRandomEndedCycle = false;
-          }
-        }
-        this.onBeatScheduled?.(this.nextTime, this.pos.beatIndex);
-      }
-      // The trainer may have just changed the BPM — read the interval after the callback
-      const interval = 60 / this.getSettings().bpm / s.subdivision;
-      const kind = tickKind(this.getSettings(), this.pos);
-      this.master!.gain.value = s.volume;
-      if (s.voiceCount) this.ensureVoiceLoaded();
-      const gapEntryTick = isGapEntryTick(
-        this.gapMeasureMuted,
-        this.gapEntryMeasure,
-        this.pos.beatIndex,
-        this.pos.subIndex,
-      );
-      if (kind !== 'silent' && (!this.gapMeasureMuted || gapEntryTick)) {
-        // Speak the count where a syllable exists and the pack is ready;
-        // otherwise (or on subdivisions 5..8) fall back to the click.
-        const word = s.voiceCount ? countSyllable(s.subdivision, this.pos.beatIndex, this.pos.subIndex) : null;
-        const voice = word ? this.voiceBuffers.get(word) : undefined;
-        if (voice) {
-          const gain = kind === 'accent' ? 1 : this.pos.subIndex === 0 ? 0.9 : 0.72;
-          this.playVoice(voice, audioTimeForVisualTime(this.nextTime, s.audioOffsetSec), gain);
-        } else {
-          const subLevel =
-            this.pos.subIndex === 0 ? TICK_BEAT_LEVEL : CLICK_VOLUME_FACTOR[s.clickVolume];
-          scheduleSound(
-            ctx,
-            this.master!,
-            s.sound,
-            kind,
-            audioTimeForVisualTime(this.nextTime, s.audioOffsetSec),
-            subLevel,
-          );
-        }
-      }
-
-      this.scheduled.push({
-        ...this.pos,
-        time: this.nextTime,
-        intervalSec: interval,
-        gap: this.gapMeasureMuted,
-      });
-      this.pos = advance(this.pos, s.beats, s.subdivision);
-      if (this.pos.beatIndex === 0 && this.pos.subIndex === 0 && this.gapWasEnabled) {
-        this.gapMeasureIndex += 1;
-      }
-      this.nextTime += interval;
+      this.onBeatScheduled?.(this.nextTime, beatIndex);
+      // The trainer can change the tempo on this very beat.
+      s = this.getSettings();
     }
-    // Trim ticks that have already sounded so the queue does not grow
-    const cutoff = ctx.currentTime - 1;
-    while (this.scheduled.length > 1 && this.scheduled[0].time < cutoff) {
-      this.scheduled.shift();
+    const intervalSec = 60 / s.bpm / s.subdivision;
+    if (s.voiceCount) this.ensureVoiceLoaded();
+    if (audible && this.gap.allows(beatIndex, subIndex)) this.soundTick(s, this.pos, onset, s.voiceCount);
+    this.scheduled.push({ ...this.pos, time: this.nextTime, intervalSec, measureStart: this.measureStart, gap: this.gap.silent });
+    this.pos = advance(this.pos, s.beats, s.subdivision);
+    this.nextTime += intervalSec;
+  }
+
+  private soundTick(s: Settings, pos: Position, onset: number, speak: boolean) {
+    const kind = tickKind(s, pos);
+    if (kind === 'silent') return;
+    const word = speak ? countSyllable(s.subdivision, pos.beatIndex, pos.subIndex) : null;
+    const voice = word && this.voiceBuffers.get(word);
+    if (voice) {
+      this.playVoice(voice, onset, kind === 'accent' ? 1 : pos.subIndex === 0 ? 0.9 : 0.72);
+    } else {
+      const level = pos.subIndex === 0 ? TICK_BEAT_LEVEL : CLICK_VOLUME_FACTOR[s.clickVolume];
+      scheduleSound(this.ctx!, this.master!, s.sound, kind, onset, level);
     }
   }
 
-  /**
-   * Polyrhythm loop. The base meter defines one cycle: `beats × subdivision`
-   * ticks across one bar at the current BPM, sounding exactly like the metronome
-   * (beats, accents, ghost subdivision ticks, per-tick mutes). On top of it each
-   * limb voice spreads its own pulse count across the very same bar, with its own
-   * sound and volume; a voice can be disabled, muted per pulse, or accented on 1.
-   */
-  private schedulePoly(): void {
-    const ctx = this.ctx!;
-    while (
-      this.nextTime < ctx.currentTime + LOOKAHEAD_SEC ||
-      audioTimeForVisualTime(this.nextTime, this.getSettings().audioOffsetSec) <
-        ctx.currentTime + LOOKAHEAD_SEC
-    ) {
-      const s = this.getSettings();
-      const beats = s.beats;
-      const sub = s.subdivision;
-      const baseTicks = beats * sub;
-      const voices = s.polyrhythm.voices;
-      const cycleDur = (60 / s.bpm) * beats;
-      const key = `${beats}:${sub}:${voices.map((v) => v.pulses).join(',')}`;
-
-      // (Re)start a cycle when its events are exhausted or the counts changed
-      if (this.polyCursor >= this.polyEvents.length || key !== this.polyKey) {
-        if (key !== this.polyKey || Number.isNaN(this.polyCycleStart)) {
-          this.polyEvents = polyEventsForCycle(baseTicks, voices.map((v) => v.pulses));
-          this.polyKey = key;
-          this.polyCycleStart = this.nextTime;
-        } else {
-          // Advance to the next cycle, preserving phase continuity
-          this.polyCycleStart += cycleDur;
-        }
-        this.polyCursor = 0;
-      }
-
-      const ev = this.polyEvents[this.polyCursor];
-      const time = this.polyCycleStart + ev.offset * cycleDur;
-      // The very first scheduling pass may produce a stale start time
-      if (time < this.nextTime - 1e-6) {
-        this.polyCursor += 1;
-        continue;
-      }
-
-      this.master!.gain.value = s.volume;
-      if (ev.stream === BASE_STREAM) {
-        // The base meter: identical to the metronome (beats + ghost subdivisions)
-        const pos = { beatIndex: Math.floor(ev.index / sub), subIndex: ev.index % sub };
-        const kind = tickKind(s, pos);
-        if (kind !== 'silent') {
-          const level = pos.subIndex === 0 ? TICK_BEAT_LEVEL : CLICK_VOLUME_FACTOR[s.clickVolume];
-          scheduleSound(
-            ctx,
-            this.master!,
-            s.sound,
-            kind,
-            audioTimeForVisualTime(time, s.audioOffsetSec),
-            level,
-          );
-        }
-      } else {
-        const voice = voices[ev.stream];
-        if (voice && voice.enabled && !voice.muted.includes(ev.index)) {
-          const kind: TickKind = ev.index === 0 ? 'accent' : 'normal';
-          scheduleSound(
-            ctx,
-            this.master!,
-            voice.sound,
-            kind,
-            audioTimeForVisualTime(time, s.audioOffsetSec),
-            0.45,
-            voice.volume,
-          );
-        }
-      }
-
-      this.polyScheduled.push({
-        time,
-        stream: ev.stream,
-        index: ev.index,
-        cycleStart: this.polyCycleStart,
-        cycleDur,
-      });
-      this.polyCursor += 1;
-      // Peek at the next event: if it fires at the same instant (coincident
-      // pulse, e.g. both rhythms sharing the downbeat), keep nextTime unchanged
-      // so the while-loop processes it without skipping.
-      const peek = this.polyCursor < this.polyEvents.length ? this.polyEvents[this.polyCursor] : null;
-      if (!peek || peek.offset !== ev.offset) {
-        this.nextTime = time + 1e-4;
+  private schedulePulse(s: Settings, onset: number, audible: boolean) {
+    const { event, nextTime } = this.poly.next(this.nextTime, s);
+    const { stream, index } = event;
+    if (stream === BASE_STREAM) {
+      if (index === 0) this.measureStart = this.nextTime;
+      const pos = { beatIndex: Math.floor(index / s.subdivision), subIndex: index % s.subdivision };
+      if (audible) this.soundTick(s, pos, onset, false);
+      this.scheduled.push({ ...pos, time: this.nextTime, measureStart: this.measureStart,
+        intervalSec: 60 / s.bpm / s.subdivision });
+    } else {
+      const voice = s.polyrhythm.voices[stream];
+      if (audible && voice.enabled && !voice.muted.includes(index)) {
+        const kind: TickKind = index === 0 ? 'accent' : 'normal';
+        scheduleSound(this.ctx!, this.master!, voice.sound, kind, onset, 0.45, voice.volume);
       }
     }
-    // Trim pulses that already sounded so the queue does not grow
-    const cutoff = ctx.currentTime - 1;
-    while (this.polyScheduled.length > 1 && this.polyScheduled[0].time < cutoff) {
-      this.polyScheduled.shift();
-    }
+    this.nextTime = nextTime;
   }
 }

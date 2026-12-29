@@ -51,19 +51,35 @@ function stem(word: string) {
   return word;
 }
 
-function terms(text: string) {
+function terms(text: string, normalize = stem) {
   const raw = words(text);
   const tokens = raw.filter(t => !stopWords.has(t));
-  return { raw, tokens, stems: tokens.map(stem) };
+  return { raw, tokens, stems: tokens.map(normalize), compact: raw.join('') };
 }
 type Terms = ReturnType<typeof terms>;
+
+function searchTerms(text: string) {
+  const parsed = terms(text);
+  return { ...parsed, significant: parsed.tokens.join('') };
+}
 
 // Reuse the tokenized page text between keystrokes, scoped to this catalog snapshot.
 const indexed = new WeakMap<string[], Terms[]>();
 function pages(index: string[]) {
   let parsed = indexed.get(index);
   if (!parsed) {
-    parsed = index.map(terms);
+    // Notation books repeat the same headings and exercise vocabulary.
+    // Release the vocabulary after indexing this book.
+    const stems = new Map<string, string>();
+    const normalize = (token: string) => {
+      let value = stems.get(token);
+      if (value === undefined) {
+        value = stem(token);
+        stems.set(token, value);
+      }
+      return value;
+    };
+    parsed = index.map(text => terms(text, normalize));
     indexed.set(index, parsed);
   }
   return parsed;
@@ -80,19 +96,23 @@ function near(a: string, b: string) {
 }
 
 function phrase(tokens: string[], query: string[]) {
-  return (' ' + tokens.join(' ') + ' ').includes(' ' + query.join(' ') + ' ');
+  let start = tokens.indexOf(query[0]);
+  while (start >= 0 && start + query.length <= tokens.length) {
+    if (query.every((word, i) => tokens[start + i] === word)) return true;
+    start = tokens.indexOf(query[0], start + 1);
+  }
+  return false;
 }
 
-function match(query: Terms, page: Terms) {
+function match(query: ReturnType<typeof searchTerms>, page: Terms) {
   if (!query.raw.length || !page.raw.length) return 0;
   // A title made entirely of common words can still be found as an exact phrase.
   if (!query.tokens.length) return phrase(page.raw, query.raw) ? 1 : 0;
   if (phrase(page.tokens, query.tokens)) return 3;
   if (phrase(page.stems, query.stems)) return 2.7;
   // PDF text runs sometimes split individual letters or join adjacent words.
-  const compact = query.tokens.join('');
-  if (compact.length >= 6 && (page.raw.join('').includes(compact) ||
-      page.raw.join('').includes(query.raw.join('')))) return 2.4;
+  if (query.significant.length >= 6 && (page.compact.includes(query.significant) ||
+      page.compact.includes(query.compact))) return 2.4;
   let weight = 0;
   for (const [i, word] of query.tokens.entries()) {
     if (page.tokens.includes(word)) weight += 1;
@@ -105,8 +125,8 @@ function match(query: Terms, page: Terms) {
 }
 
 export function findPages(books: Score[], title: string, artist = '') {
-  const query = terms(title.trim() || artist);
-  const by = terms(artist);
+  const query = searchTerms(title.trim() || artist);
+  const by = searchTerms(artist);
   const hits: (ScoreRef & { name: string; excerpt: string; rank: number })[] = [];
   if (!query.raw.length) return hits;
   for (const book of books) {

@@ -7,6 +7,7 @@ export interface StagePosition {
   beatIndex: number;
   subIndex: number;
   fraction: number;
+  measureStart?: number;
   countIn?: number;
   gap?: boolean;
 }
@@ -45,7 +46,6 @@ export class StageView {
   private dotsKey = '';
   /** Key of the currently displayed beat, to detect changes (drives flash). */
   private shownKey = '';
-  private lastFraction = 0;
   /** Exercise item currently drawn in the panel (re-crop only when it changes). */
   private exItemId: string | null = null;
 
@@ -191,11 +191,10 @@ export class StageView {
     this.gapCue.style.display = 'none';
 
     const counting = pos.countIn != null;
-    const key = counting ? `c${pos.countIn}` : `b${pos.beatIndex}`;
-    // A one-beat bar wraps without a change in beat index.
-    const wrap = this.store.get().beats === 1 && pos.subIndex === 0 && pos.fraction < this.lastFraction;
-    this.lastFraction = pos.fraction;
-    if (key === this.shownKey && !wrap) return;
+    // The measure timestamp distinguishes single-beat bars even when a
+    // frame was skipped or the previous beat had multiple subdivisions.
+    const key = counting ? `c${pos.countIn}` : `${pos.measureStart}:${pos.beatIndex}`;
+    if (key === this.shownKey) return;
     this.shownKey = key;
 
     const beatStates = this.store.get().beatStates;
@@ -235,12 +234,13 @@ export class StageView {
     if (info.itemId !== this.exItemId) {
       if (this.exercise!.renderInto(this.exViewport, this.exImg)) this.exItemId = info.itemId;
     }
-    this.exCaption.textContent = info.caption;
-    this.exCountdown.textContent = info.pending
+    if (this.exCaption.textContent !== info.caption) this.exCaption.textContent = info.caption;
+    const countdown = info.pending
       ? '⏎ switching…'
       : info.remainingSec != null
         ? `next in ${Math.ceil(info.remainingSec)}s`
         : '';
+    if (this.exCountdown.textContent !== countdown) this.exCountdown.textContent = countdown;
   }
 
   /** Retrigger the flash animation on the whole overlay. */

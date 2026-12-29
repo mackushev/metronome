@@ -50,7 +50,7 @@ export default defineConfig(({ command }) => ({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.svg'],
       workbox: {
-        globPatterns: ['**/*.{js,mjs,wasm,css,html,woff2,webp}'],
+        globPatterns: ['**/*.{js,mjs,wasm,css,html,woff2,webp}', 'voice/en/*.wav'],
         // Ensure the new service worker takes over immediately after install,
         // so users never run stale JS/CSS from a previous deployment.
         skipWaiting: true,

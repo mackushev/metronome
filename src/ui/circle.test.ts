@@ -252,6 +252,22 @@ describe('CircleView', () => {
   });
 
   describe('polyTick (polyrhythm animation)', () => {
+    it('reflashes a single-pulse voice at each new bar', () => {
+      vi.useFakeTimers();
+      try {
+        settings.polyrhythm.voices[0].pulses = 1;
+        circle.renderPoly(settings);
+        const voice = svg.querySelector('.dot-poly-v0')!;
+        const readout = { phase: 0, base: 0, voices: [0, -1, -1, -1] };
+        circle.polyTick(readout);
+        vi.advanceTimersByTime(180);
+        circle.polyTick({ ...readout, phase: 0.96 });
+        expect(voice.classList.contains('active')).toBe(false);
+        circle.polyTick(readout);
+        expect(voice.classList.contains('active')).toBe(true);
+      } finally { vi.useRealTimers(); }
+    });
+
     it('highlights base + voice dots and shows the needle', () => {
       circle.renderPoly(settings);
       circle.polyTick({ phase: 0, base: 0, voices: [1, -1, -1, -1] });

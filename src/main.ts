@@ -12,13 +12,7 @@ import {
   togglePolyMute,
   type AppMode,
 } from './state';
-import {
-  currentStageStepBpm,
-  secondsToNextStep,
-  trainerAtMax,
-  trainerProgress,
-  trainerTargetBpm,
-} from './trainer';
+import { trainerStatus, trainerTargetBpm } from './trainer';
 import { BeatBar } from './ui/beatbar';
 import { CircleView } from './ui/circle';
 import { bindControls, bindNumberDrag } from './ui/controls';
@@ -32,7 +26,6 @@ import { bindCastTest } from './ui/cast-test';
 
 // --- Determine the initial mode: URL wins, then localStorage, then default ---
 const savedSettings = loadSettings();
-applyTheme(savedSettings.theme);
 function visibleMode(mode: AppMode, showPolyrhythm: boolean): AppMode {
   return mode === 'polyrhythm' && !showPolyrhythm ? 'metronome' : mode;
 }
@@ -105,7 +98,7 @@ function resetTrainerBase(): void {
 }
 
 // The trainer tempo is applied from the nearest beat — no waiting for the measure end
-engine.onBeatScheduled = (audioTime, beatIndex) => {
+engine.onBeatScheduled = (audioTime) => {
   const s = store.get();
   // onBeatScheduled fires only for real beats (count-in ticks are skipped), so
   // the first call after a start is the true downbeat — start the trainer clock
@@ -117,10 +110,6 @@ engine.onBeatScheduled = (audioTime, beatIndex) => {
   if (s.trainer.enabled && trainerBase) {
     const target = trainerTargetBpm(trainerBase.startBpm, audioTime - trainerBase.startTime, s.trainer);
     if (target !== s.bpm) store.update({ bpm: target });
-  }
-  // Exercise auto-advance switches only at the start of a new measure.
-  if (beatIndex === 0 && s.mode === 'exercises') {
-    exerciseView.onMeasureStart();
   }
 };
 
@@ -138,6 +127,7 @@ document.getElementById('audio-notice-close')!.addEventListener('click', () => {
 });
 
 engine.onAudioIssue = (issue) => {
+  if (issue === 'blocked') syncPlayback();
   showAudioNotice(
     issue === 'unsupported'
       ? 'This browser cannot play sound (no Web Audio support). Please use an up-to-date Chrome, Safari, Firefox, or Edge.'
@@ -237,9 +227,6 @@ function syncMode(): void {
   beatBarEl.hidden = mode !== 'metronome';
   if (mode === 'exercises') void exerciseView.show();
   else exerciseView.hide();
-  // Render the right circle layout for the active mode.
-  if (mode === 'polyrhythm') circle.renderPoly(store.get());
-  else circle.render(store.get());
 }
 
 /**
@@ -260,9 +247,17 @@ function setMode(requested: AppMode, fromPopState = false): void {
     if (engine.running) togglePlay();
     stageView.hide();
   }
+  // Poly and regular playback own different grids. Never let a queued
+  // pulse or a pending count-in bleed into the other scheduler.
+  const restart = engine.running && (mode === 'polyrhythm' || previous === 'polyrhythm');
+  if (restart) engine.stop();
   store.update({ mode });
   if (!fromPopState) pushMode(mode);
   syncMode();
+  if (restart) {
+    engine.start();
+    syncPlayback();
+  }
 }
 
 modeScores.addEventListener('click', () => setMode('scores'));
@@ -286,6 +281,10 @@ function togglePlay(): void {
   if (isLibrary(store.get().mode) && !engine.running) return;
   engine.toggle();
   if (engine.running) sessionMenu.onPlay();
+  syncPlayback();
+}
+
+function syncPlayback(): void {
   // Defer the trainer clock to the first real beat (after any count-in); on stop
   // clear it. Mid-play tempo/param changes still rebase immediately via resetTrainerBase.
   trainerBase = null;
@@ -294,7 +293,7 @@ function togglePlay(): void {
   playBtn.classList.toggle('playing', engine.running);
   document.getElementById('stage-enter')!.classList.toggle('playing', engine.running);
   if (engine.running) maybeShowIosHint();
-  exerciseView.setPlaying(engine.running);
+  if (!engine.running) exerciseView.tick(null);
   // Start animation while playing, or paint one final idle frame after stop.
   requestFrameLoop();
 }
@@ -311,6 +310,7 @@ window.addEventListener('keydown', (event) => {
   );
   if (event.code === 'Space' && !interactive) {
     event.preventDefault();
+    if (event.repeat) return;
     if (isLibrary(store.get().mode)) library.toggleVideo();
     else togglePlay();
   }
@@ -320,31 +320,15 @@ window.addEventListener('keydown', (event) => {
 bindNumberDrag(center, () => store.get().bpm, setUserBpm, BPM_MIN, BPM_MAX);
 
 // --- React to settings changes ---
-// Store.update() always spreads to a new settings object; nested slices keep
-// their identity unless a patch replaces them. Ref-compare `trainer` to avoid
-// stringifying on every unrelated update (e.g. per-beat BPM ticks).
-let prevTrainer = store.get().trainer;
-let prevTheme = store.get().theme;
-store.subscribe((s) => {
-  bpmValue.textContent = String(s.bpm);
+store.observe(['bpm'], s => { bpmValue.textContent = String(s.bpm); });
+store.observe(['beats', 'beatStates'], s => beatBar.render(s));
+store.observe(['mode', 'beats', 'subdivision', 'beatStates', 'mutedSubs', 'polyrhythm', 'bpm'], s => {
   if (s.mode === 'polyrhythm') circle.renderPoly(s);
-  else circle.render(s);
-  beatBar.render(s);
-  if (s.trainer !== prevTrainer) {
-    prevTrainer = s.trainer;
-    resetTrainerBase();
-  }
-  if (s.theme !== prevTheme) {
-    prevTheme = s.theme;
-    applyTheme(s.theme);
-  }
-  // Most settings changes need only one repaint while playback is idle.
-  requestFrameLoop();
+  else if (!isLibrary(s.mode)) circle.render(s);
 });
-// syncMode() above already rendered the circle for the initial mode; only the
-// bits it does not touch need an initial paint.
-bpmValue.textContent = String(store.get().bpm);
-beatBar.render(store.get());
+store.observe(['trainer'], resetTrainerBase);
+store.observe(['theme'], s => applyTheme(s.theme));
+store.subscribe(requestFrameLoop);
 
 // --- Frame loop: needle, tick highlight, trainer progress ---
 // While a count-in plays the circle goes quiet: the beat sectors/dots stop
@@ -397,7 +381,11 @@ function requestFrameLoop(): void {
 
 function frame(): void {
   frameRaf = null;
+  if (noticeSticky && !audioNotice.hidden && engine.audioRunning()) {
+    audioNotice.hidden = true;
+  }
   if (store.get().mode === 'polyrhythm') {
+    updateCenterCountdown(null);
     circleWrap.classList.remove('gap-active');
     gapStatus.hidden = true;
     circle.polyTick(engine.polyPosition());
@@ -407,10 +395,6 @@ function frame(): void {
     return;
   }
   const pos = engine.position();
-  // A sticky "audio blocked" notice disappears as soon as audio actually plays
-  if (noticeSticky && !audioNotice.hidden && engine.audioRunning()) {
-    audioNotice.hidden = true;
-  }
 
   if (isLibrary(store.get().mode)) return;
 
@@ -424,35 +408,14 @@ function frame(): void {
   updateCenterCountdown(pos?.countIn);
   beatBar.setActive(pos && !counting && !gap ? pos.beatIndex : null);
 
-  // Short trainer status for the stage overlay, built alongside the full one.
-  let stageTrainerText: string | null = null;
   const s = store.get();
   const time = engine.currentTime();
-  if (engine.running && s.trainer.enabled && trainerBase && time !== null) {
-    const elapsed = time - trainerBase.startTime;
-    // The overall ceiling is the last stage's cap (null = grow forever).
-    const stages = s.trainer.stages;
-    const overallCap = stages.length ? stages[stages.length - 1].maxBpm : null;
-    // Nowhere left to climb: either the cap was reached from below, or the
-    // target sits at/below the tempo we started from (an up-only trainer can't
-    // go there). Both mean the tempo won't change — say so instead of running a
-    // "+N in Xs" countdown that never fires.
-    const holding =
-      trainerAtMax(s.bpm, trainerBase.startBpm, s.trainer) ||
-      (overallCap !== null && s.bpm >= overallCap);
-    if (holding) {
-      circle.setTrainerProgress(1);
-      stageTrainerText = `${s.bpm} BPM · target reached`;
-    } else {
-      circle.setTrainerProgress(trainerProgress(elapsed, trainerBase.startBpm, s.trainer));
-      const toNext = Math.ceil(secondsToNextStep(elapsed, trainerBase.startBpm, s.trainer));
-      const stepBpm = currentStageStepBpm(elapsed, trainerBase.startBpm, s.trainer);
-      stageTrainerText = `${s.bpm} BPM · +${stepBpm} in ${toNext}s`;
-    }
-  } else {
-    circle.setTrainerProgress(null);
-  }
-  stageView.tick(pos, { statusText: stageTrainerText });
+  if (s.mode === 'exercises') exerciseView.tick(time, pos?.measureStart);
+  const trainer = s.trainer.enabled && trainerBase && time !== null && time >= trainerBase.startTime
+    ? trainerStatus(trainerBase.startBpm, time - trainerBase.startTime, s.trainer, s.bpm)
+    : null;
+  circle.setTrainerProgress(trainer?.progress ?? null);
+  stageView.tick(pos, { statusText: trainer?.text ?? null });
   if (engine.running) requestFrameLoop();
 }
 requestFrameLoop();

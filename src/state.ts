@@ -250,6 +250,11 @@ function parsePolyrhythm(raw: unknown, fallback: PolyrhythmSettings): Polyrhythm
   return { voices };
 }
 
+function boundedInt(value: unknown, min: number, max: number, fallback: number): number {
+  const n = typeof value === 'number' || typeof value === 'string' && value.trim() ? Number(value) : NaN;
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : fallback;
+}
+
 function parseExercise(raw: unknown, fallback: ExerciseState): ExerciseState {
   const e = raw as Record<string, unknown> | undefined;
   if (!e) return fallback;
@@ -267,7 +272,7 @@ function parseExercise(raw: unknown, fallback: ExerciseState): ExerciseState {
       ? [...new Set(e.topics.filter((topic): topic is string => typeof topic === 'string' && topic.length > 0))]
       : typeof e.topic === 'string' && e.topic ? [e.topic] : fallback.topics,
     random: typeof e.random === 'boolean' ? e.random : fallback.random,
-    autoSec: typeof e.autoSec === 'number' && e.autoSec >= 0 ? e.autoSec : fallback.autoSec,
+    autoSec: typeof e.autoSec === 'number' && e.autoSec > 0 ? boundedInt(e.autoSec, 2, 600, 0) : fallback.autoSec,
   };
 }
 
@@ -275,18 +280,19 @@ const STORAGE_KEY = 'metronome-settings-v1';
 
 function parseTrainerStage(raw: unknown): TrainerStage {
   const s = raw as Record<string, unknown>;
+  const cap = boundedInt(s?.maxBpm, BPM_MIN, BPM_MAX, NaN);
   return {
-    deltaSec: Math.max(2, Number(s?.deltaSec) || DEFAULT_STAGE.deltaSec),
-    stepBpm: Math.max(1, Number(s?.stepBpm) || DEFAULT_STAGE.stepBpm),
-    maxBpm: s?.maxBpm != null && s.maxBpm !== '' ? clampBpm(Number(s.maxBpm)) : null,
+    deltaSec: boundedInt(s?.deltaSec, 2, 600, DEFAULT_STAGE.deltaSec),
+    stepBpm: boundedInt(s?.stepBpm, 1, 60, DEFAULT_STAGE.stepBpm),
+    maxBpm: Number.isFinite(cap) ? cap : null,
   };
 }
 
-function parseGapBars(value: unknown, fallback: number): number {
-  const n = Number(value);
-  return Number.isFinite(n)
-    ? Math.min(GAP_BARS_MAX, Math.max(GAP_BARS_MIN, Math.round(n)))
-    : fallback;
+function parseTrainer(raw: unknown): TrainerSettings {
+  const trainer = raw as Partial<TrainerSettings> | undefined;
+  // A pre-stage trainer stored its only stage directly on the trainer object.
+  const stages = Array.isArray(trainer?.stages) && trainer.stages.length ? trainer.stages : [trainer];
+  return { enabled: trainer?.enabled === true, stages: stages.map(parseTrainerStage) };
 }
 
 function parseGapClick(raw: unknown, fallback: GapClickSettings): GapClickSettings {
@@ -295,8 +301,8 @@ function parseGapClick(raw: unknown, fallback: GapClickSettings): GapClickSettin
   return {
     enabled: typeof gap.enabled === 'boolean' ? gap.enabled : fallback.enabled,
     random: typeof gap.random === 'boolean' ? gap.random : fallback.random,
-    clickBars: parseGapBars(gap.clickBars, fallback.clickBars),
-    gapBars: parseGapBars(gap.gapBars, fallback.gapBars),
+    clickBars: boundedInt(gap.clickBars, GAP_BARS_MIN, GAP_BARS_MAX, fallback.clickBars),
+    gapBars: boundedInt(gap.gapBars, GAP_BARS_MIN, GAP_BARS_MAX, fallback.gapBars),
   };
 }
 
@@ -316,27 +322,9 @@ export function loadSettings(): Settings {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return fallback;
-    const parsed = JSON.parse(raw) as Partial<Settings> & { trainer?: any };
-    const beats = Math.min(BEATS_MAX, Math.max(BEATS_MIN, Number(parsed.beats) || fallback.beats));
+    const parsed = JSON.parse(raw) as Partial<Settings>;
+    const beats = boundedInt(parsed.beats, BEATS_MIN, BEATS_MAX, fallback.beats);
     const states = Array.isArray(parsed.beatStates) ? (parsed.beatStates as BeatState[]) : [];
-
-    let trainer: TrainerSettings;
-    const rawTrainer = parsed.trainer;
-    if (rawTrainer && Array.isArray(rawTrainer.stages)) {
-      const stages: TrainerStage[] = rawTrainer.stages.map(parseTrainerStage);
-      trainer = {
-        enabled: Boolean(rawTrainer.enabled),
-        stages: stages.length > 0 ? stages : [{ ...DEFAULT_STAGE }],
-      };
-    } else if (rawTrainer) {
-      // Migrate from old format { enabled, deltaSec, stepBpm, maxBpm }
-      trainer = {
-        enabled: Boolean(rawTrainer.enabled),
-        stages: [parseTrainerStage(rawTrainer)],
-      };
-    } else {
-      trainer = fallback.trainer;
-    }
 
     const exercise = parseExercise(parsed.exercise, fallback.exercise);
     // Derive the mode: prefer an explicit field, else fall back to the legacy
@@ -367,7 +355,7 @@ export function loadSettings(): Settings {
         typeof parsed.volume === 'number' ? Math.min(1, Math.max(0, parsed.volume)) : fallback.volume,
       audioOffsetSec: parseAudioOffset(parsed.audioOffsetSec, fallback.audioOffsetSec),
       clickVolume:
-        parsed.clickVolume && parsed.clickVolume in CLICK_VOLUME_FACTOR
+        typeof parsed.clickVolume === 'string' && Object.hasOwn(CLICK_VOLUME_FACTOR, parsed.clickVolume)
           ? parsed.clickVolume
           : fallback.clickVolume,
       mutedSubs: Array.isArray(parsed.mutedSubs)
@@ -377,7 +365,7 @@ export function loadSettings(): Settings {
         states.map((s) => (s === 'accent' || s === 'mute' || s === 'tick' ? s : 'normal')),
         beats,
       ),
-      trainer,
+      trainer: parseTrainer(parsed.trainer),
       gapClick: parseGapClick(parsed.gapClick, fallback.gapClick),
       exercise,
       polyrhythm: parsePolyrhythm(parsed.polyrhythm, fallback.polyrhythm),
@@ -411,6 +399,17 @@ export class Store {
   subscribe(fn: Listener): () => void {
     this.listeners.add(fn);
     return () => this.listeners.delete(fn);
+  }
+
+  /** Render once, then only when a subscribed settings slice changes. */
+  observe(keys: readonly (keyof Settings)[], render: Listener): () => void {
+    let previous = this.get();
+    render(previous);
+    return this.subscribe(next => {
+      if (!keys.some(key => previous[key] !== next[key])) return;
+      previous = next;
+      render(next);
+    });
   }
 
   private persist(): void {

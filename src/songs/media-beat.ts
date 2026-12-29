@@ -70,12 +70,15 @@ export function createBeatPulse(pulse: HTMLElement, indicator?: HTMLElement) {
     const level = score ? mix.click || 55 : mix.click;
     if (playing && context && audible(mix) && level) {
       // Schedule only the next beat, with a short lookahead bounded by the current loop.
-      const next = lastBeat === undefined ? Math.ceil(beat - 0.045 * rate * mix.bpm / 60) : lastBeat + 1;
+      // Discard overdue beats before choosing the next one. After a delayed
+      // callback the downbeat visible right now can still be within tolerance.
+      const earliest = Math.ceil(beat - 0.045 * rate * mix.bpm / 60);
+      const next = lastBeat === undefined ? earliest : Math.max(earliest, lastBeat + 1);
       const when = beatTime(mix, next);
       const delta = (when - now) / rate;
       if (delta <= 0.075 && when < end - 0.0001) {
-        if (delta >= -0.05) click(context, level, context.currentTime + Math.max(0, delta), !barBeat(mix, next));
-        lastBeat = delta < -0.05 ? Math.floor(beat) : next;
+        click(context, level, context.currentTime + Math.max(0, delta), !barBeat(mix, next));
+        lastBeat = next;
       }
     }
     const flash = score === undefined ? mix.flash : !!score;
