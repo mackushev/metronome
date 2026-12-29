@@ -90,13 +90,14 @@ it.skipIf(!process.env.METRONOME_EMULATOR_PORT)('syncs private songs through the
     const source = { audio: [audio], mainAudio: audio.id };
     await desktop.save(uid, id, { ...updated, extensions: source });
     const mix = { ...initialMix(song), speed: 75, bpm: 105.25, anchor: 2.45 };
-    const patch = { mixes: { [audio.id]: mix }, loops: {
+    const videoBeats = { example0001: { anchor: 2.45, click: 40, enabled: true, flash: false } };
+    const patch = { videoBeats, mixes: { [audio.id]: mix }, loops: {
       [newPracticeId()]: { video: audio.id, a: 2.45, b: 5.37 },
     } };
     await phone.updatePractice(uid, id, patch);
     await desktop.save(uid, id, { ...updated, title: 'With audio', extensions: source });
     await vi.waitFor(() => expect(copy.get(id)).toMatchObject({
-      title: 'With audio', extensions: { ...extensions, ...source, mixes: patch.mixes }, loops: patch.loops,
+      title: 'With audio', extensions: { ...extensions, ...source, videoBeats, mixes: patch.mixes }, loops: patch.loops,
     }));
     for (const db of databases.slice(2)) {
       await expect(songCloud(db).updatePractice(uid, id, patch)).rejects.toMatchObject(denied);

@@ -6,15 +6,18 @@ export interface Backing {
   album?: string;
 }
 
-export interface Mix {
-  bpm: number;
-  beats: number;
-  unit: number;
+export interface BeatSettings {
   anchor: number;
-  audio: number;
   click: number;
   enabled: boolean;
   flash: boolean;
+}
+
+export interface Mix extends BeatSettings {
+  bpm: number;
+  beats: number;
+  unit: number;
+  audio: number;
   speed: number;
 }
 
@@ -34,17 +37,23 @@ export function validBacking(item: Backing) {
     (item.driveId === undefined || (typeof item.driveId === 'string' && driveId.test(item.driveId)));
 }
 
-export function validMix(m: Mix) {
-  const volume = (v: number) => Number.isInteger(v) && v >= 0 && v <= 100;
-  return !!m && Number.isFinite(m.bpm) && m.bpm >= 20 && m.bpm <= 300 &&
-    Number.isInteger(m.beats) && m.beats >= 1 && m.beats <= 16 && [2, 4, 8, 16].includes(m.unit) &&
-    Number.isFinite(m.anchor) && m.anchor >= 0 && m.anchor <= Number.MAX_SAFE_INTEGER / 1000 &&
-    volume(m.audio) && volume(m.click) && typeof m.enabled === 'boolean' && typeof m.flash === 'boolean' &&
-    Number.isInteger(m.speed) && m.speed >= 50 && m.speed <= 110 && m.speed % 5 === 0;
+const volume = (v: number) => Number.isInteger(v) && v >= 0 && v <= 100;
+
+export function validBeatSettings(m: BeatSettings) {
+  return !!m && Number.isFinite(m.anchor) && m.anchor >= 0 && m.anchor <= Number.MAX_SAFE_INTEGER / 1000 &&
+    volume(m.click) && typeof m.enabled === 'boolean' && typeof m.flash === 'boolean';
 }
 
-export function initialMix({ bpm, beats, unit }: Pick<Mix, 'bpm' | 'beats' | 'unit'>): Mix {
-  return { bpm, beats, unit, anchor: 0, audio: 85, click: 55, enabled: false, flash: false, speed: 100 };
+export function validMix(m: Mix) {
+  return validBeatSettings(m) && Number.isFinite(m.bpm) && m.bpm >= 20 && m.bpm <= 300 &&
+    Number.isInteger(m.beats) && m.beats >= 1 && m.beats <= 16 && [2, 4, 8, 16].includes(m.unit) &&
+    volume(m.audio) && Number.isInteger(m.speed) && m.speed >= 50 && m.speed <= 110 && m.speed % 5 === 0;
+}
+
+// Older mixes include a tempo and meter. The song is always authoritative.
+export function initialMix({ bpm, beats, unit }: Pick<Mix, 'bpm' | 'beats' | 'unit'>, saved?: Partial<Mix>): Mix {
+  return { bpm, beats, unit, anchor: saved?.anchor ?? 0, audio: saved?.audio ?? 85, click: saved?.click ?? 55,
+    enabled: saved?.enabled ?? false, flash: saved?.flash ?? false, speed: saved?.speed ?? 100 };
 }
 
 // All positions, including saved loops, refer to unscaled seconds in the original file.

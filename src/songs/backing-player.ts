@@ -1,4 +1,5 @@
 import { barBeat, beatAt, beatTime, type Backing, type Mix } from './backing';
+import { bindBeatControls, createBeatPulse } from './media-beat';
 import { clock } from './navigation';
 import { coverImage } from './cover';
 import type { SongLoop } from './model';
@@ -45,10 +46,10 @@ export function mountBacking(screen: HTMLElement, track: Backing, file: Blob, in
   const canvas = wave.querySelector('canvas')!;
   const seek = wave.querySelector('input')!;
   const play = el('play') as HTMLButtonElement;
-  const pulse = el('pulse');
+  const pulse = createBeatPulse(el('pulse'));
   const time = el('time');
   const head = el('head');
-  const fields = root.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-mix]');
+  const level = root.querySelector<HTMLInputElement>('[data-mix=audio]')!;
   el('title').textContent = track.label;
   if (cover) el('header').prepend(coverImage(cover));
   el('album').textContent = track.album ?? '';
@@ -64,13 +65,11 @@ export function mountBacking(screen: HTMLElement, track: Backing, file: Blob, in
   let playing = false;
   let timer: number | undefined;
   let saveTimer: number | undefined;
-  let lastBeat: number | undefined;
   let lastLoop = '';
   let lastText = '';
-  let flashUntil = 0;
-  const clicks = new Set<OscillatorNode>();
   const duration = () => Number.isFinite(audio.duration) ? audio.duration : 0;
   const speed = () => mix.speed / 100;
+  const renderBeat = bindBeatControls(root, () => audio.currentTime, duration, change);
 
   function draw() {
     const width = Math.round(wave.clientWidth * devicePixelRatio);
@@ -136,28 +135,6 @@ export function mountBacking(screen: HTMLElement, track: Backing, file: Blob, in
     }
   }
 
-  function cancelClicks() {
-    for (const node of clicks) node.stop();
-    clicks.clear();
-    lastBeat = undefined;
-    flashUntil = 0;
-    pulse.classList.remove('lit');
-  }
-
-  function click(at: number, strong: boolean) {
-    if (!context || mix.click === 0) return;
-    const oscillator = context.createOscillator();
-    const gain = context.createGain();
-    oscillator.frequency.value = strong ? 1550 : 975;
-    gain.gain.setValueAtTime(mix.click / 100 * (strong ? 0.44 : 0.32), at);
-    gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.042);
-    oscillator.connect(gain).connect(context.destination);
-    oscillator.onended = () => { clicks.delete(oscillator); oscillator.disconnect(); gain.disconnect(); };
-    clicks.add(oscillator);
-    oscillator.start(at);
-    oscillator.stop(at + 0.046);
-  }
-
   function update(schedule = true) {
     if (disposed || !ready) return;
     const now = audio.currentTime;
@@ -166,7 +143,7 @@ export function mountBacking(screen: HTMLElement, track: Backing, file: Blob, in
     if (lastLoop !== key) {
       lastLoop = key;
       draw();
-      cancelClicks();
+      pulse.reset();
     }
     const text = clock(now) + ' / ' + clock(duration());
     if (text !== lastText) {
@@ -176,32 +153,13 @@ export function mountBacking(screen: HTMLElement, track: Backing, file: Blob, in
       seek.setAttribute('aria-valuetext', clock(now));
       head.style.left = 100 * now / duration() + '%';
     }
-    const beat = beatAt(mix, now);
-    const index = Math.floor(beat + 0.00001);
-    const number = barBeat(mix, index) + 1;
-    if (pulse.textContent !== String(number)) pulse.textContent = String(number);
-    if (schedule && context && playing && !audio.paused && !audio.seeking && audio.readyState >= 2) {
-      // Rebase on media time every tick. Never carry a forecast across a seek or a rate change.
-      const next = lastBeat === undefined ? Math.ceil(beat - 0.045 * speed() * mix.bpm / 60) : lastBeat + 1;
-      const when = beatTime(mix, next);
-      const delta = (when - now) / speed();
-      if (delta <= 0.075 && when < (section?.b ?? duration()) - 0.0001) {
-        if (delta >= -0.05 && mix.enabled) click(context.currentTime + Math.max(0, delta), !barBeat(mix, next));
-        lastBeat = delta < -0.05 ? Math.floor(beat) : next;
-      }
-    }
-    if (mix.flash && playing && !audio.paused && beat - Math.floor(beat) < 0.095 * mix.bpm * speed() / 60) {
-      flashUntil = performance.now() + 30;
-    }
-    pulse.classList.toggle('lit', performance.now() < flashUntil);
-    pulse.classList.toggle('strong', number === 1);
+    pulse.update(mix, now, speed(), section?.b ?? duration(),
+      schedule && playing && !audio.paused && !audio.seeking && audio.readyState >= 2, context);
   }
 
   function controls() {
-    for (const field of fields) field.value = String(mix[field.dataset.mix as keyof Mix]);
-    el('offset').textContent = mix.anchor.toFixed(3) + ' s';
-    el('click').setAttribute('aria-pressed', String(mix.enabled));
-    el('flash').setAttribute('aria-pressed', String(mix.flash));
+    level.value = String(mix.audio);
+    renderBeat(mix);
     if (audio.playbackRate !== speed()) audio.playbackRate = speed();
     if (volume) volume.gain.value = mix.audio / 100;
     draw();
@@ -218,7 +176,7 @@ export function mountBacking(screen: HTMLElement, track: Backing, file: Blob, in
 
   function change(patch: Partial<Mix>) {
     const timing = Object.keys(patch).some(k => !['audio', 'click', 'flash'].includes(k));
-    if (timing) cancelClicks();
+    if (timing) pulse.reset();
     mix = { ...mix, ...patch };
     controls();
     window.clearTimeout(saveTimer);
@@ -230,7 +188,7 @@ export function mountBacking(screen: HTMLElement, track: Backing, file: Blob, in
     timer = undefined;
     playing = false;
     audio.pause();
-    cancelClicks();
+    pulse.reset();
     play.textContent = '▶';
     play.setAttribute('aria-label', 'Play audio');
     if (!disposed) { events.state(2); update(); }
@@ -264,25 +222,9 @@ export function mountBacking(screen: HTMLElement, track: Backing, file: Blob, in
     update();
   }
 
-  function shift(value: number) {
-    change({ anchor: Math.max(0, Math.min(duration(), Math.round(value * 1000) / 1000)) });
-  }
-  for (const field of fields) {
-    const key = field.dataset.mix!;
-    const handler = () => {
-      if (!field.checkValidity() || !field.value) { controls(); return; }
-      change({ [key]: Number(field.value) });
-    };
-    if (field.type === 'range') field.oninput = handler;
-    else field.onchange = handler;
-  }
-  for (const button of root.querySelectorAll<HTMLButtonElement>('[data-shift]')) {
-    button.onclick = () => shift(mix.anchor + Number(button.dataset.shift));
-  }
-  el('set').onclick = () => shift(audio.currentTime);
-  el('click').onclick = () => change({ enabled: !mix.enabled });
-  el('flash').onclick = () => change({ flash: !mix.flash });
+  level.oninput = () => change({ audio: level.valueAsNumber });
   play.onclick = events.toggle;
+  renderBeat(mix);
   play.disabled = true;
   seek.oninput = () => events.seek(seek.valueAsNumber);
   audio.onloadedmetadata = () => {
@@ -294,14 +236,14 @@ export function mountBacking(screen: HTMLElement, track: Backing, file: Blob, in
     events.ready();
     void decode();
   };
-  audio.onwaiting = audio.onseeking = cancelClicks;
+  audio.onwaiting = audio.onseeking = pulse.reset;
   audio.onseeked = () => { lastText = ''; update(); };
   audio.onpause = () => { if (!audio.ended && audio.paused && playing) pause(); };
   audio.onended = () => {
     if (disposed) return;
     if (events.loop()) {
       audio.currentTime = events.loop()!.a;
-      cancelClicks();
+      pulse.reset();
       startAudio();
     } else { pause(); events.state(0); }
   };
@@ -318,7 +260,7 @@ export function mountBacking(screen: HTMLElement, track: Backing, file: Blob, in
     setPlaybackRate: rate => change({ speed: Math.round(rate * 100) }),
     playVideo: start, pauseVideo: pause,
     seekTo(seconds) {
-      cancelClicks();
+      pulse.reset();
       audio.currentTime = seconds;
       lastText = '';
       update(false);
@@ -326,7 +268,7 @@ export function mountBacking(screen: HTMLElement, track: Backing, file: Blob, in
     isAudio: true,
     applyMix(value) {
       if (saveTimer !== undefined || (Object.keys(mix) as (keyof Mix)[]).every(k => mix[k] === value[k])) return;
-      cancelClicks();
+      pulse.reset();
       mix = { ...value };
       controls();
     },

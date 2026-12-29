@@ -3,8 +3,10 @@ import { readFileSync } from 'node:fs';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { SongLoop } from './model';
 import { bindPlayer } from './youtube';
+import { initialMix } from './backing';
 import type { LoopActions } from './loops';
 
+const mix = initialMix({ bpm: 120, beats: 3, unit: 4 });
 const steps = [70, 75, 80, 85, 90, 95, 100, 105, 110];
 
 async function setup(rates = steps.map(n => n / 100), chapters?: LoopActions['chapters']) {
@@ -50,14 +52,15 @@ async function setup(rates = steps.map(n => n / 100), chapters?: LoopActions['ch
     edit: vi.fn(),
     open: vi.fn(),
   });
-  await player.show('example0001');
+  const saveBeat = vi.fn();
+  await player.show('example0001', mix, saveBeat);
   expect(slider.disabled).toBe(true);
   events!.onReady();
-  return { slider, output, reset, note, player, setPlaybackRate, playVideo, pauseVideo, seekTo,
+  return { slider, output, reset, note, player, saveBeat, setPlaybackRate, playVideo, pauseVideo, seekTo,
     async open(id: string, account = 'user') {
       owner = account;
       records[owner] ??= {};
-      await player.show(id);
+      await player.show(id, mix, saveBeat);
       events.onReady();
     },
     position(seconds: number) { time = seconds; },
@@ -188,7 +191,7 @@ it('captures A and B, repeats at B, pauses and resets without stopping playback'
 
 it('seeks to tenths, accumulates rapid steps, and bounds the requested position', async () => {
   const video = await setup();
-  expect(document.querySelectorAll('#song-media input[type=range]')).toHaveLength(1);
+  expect(document.querySelectorAll('#song-media input[type=range]:not([data-mix])')).toHaveLength(1);
   expect(document.querySelector('#song-media input[type=range]')).toBe(video.slider);
   video.state(2);
   step(-1);
@@ -239,7 +242,7 @@ it('updates duration on playback and clears unfinished loops when changing versi
   video.position(245);
   step(1);
   expect(video.seekTo).toHaveBeenLastCalledWith(245.2, true);
-  await video.player.show('example0002');
+  await video.player.show('example0002', mix, vi.fn());
   expect(button('loop-mark').disabled).toBe(true);
   expect(button('loop-status').textContent).toBe('');
   video.player.clear();
@@ -570,4 +573,85 @@ it('shows chapters before the duration loads and resumes following on reopen', a
   click('song-tools-toggle');
   expect(button('nav-follow').hidden).toBe(true);
   video.player.clear();
+});
+
+it('aligns the video click and visible flash with the confirmed speed, and stops on buffering and teardown', async () => {
+  const starts: { at: number; tone: number }[] = [];
+  const close = vi.fn();
+  const connect = (to: unknown) => to;
+  vi.stubGlobal('AudioContext', class {
+    get currentTime() { return performance.now() / 1000; }
+    close = close;
+    createGain() { return { connect, gain: { setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() } }; }
+    createOscillator() {
+      const frequency = { value: 0 };
+      return { frequency, connect, stop: vi.fn(), start: (at: number) => starts.push({ at, tone: frequency.value }) };
+    }
+  });
+  const video = await setup();
+  try {
+    const control = (selector: string) => document.querySelector<HTMLElement>('#video-beat ' + selector)!;
+    video.position(3.2);
+    click('song-tools-toggle');
+    control('.track-set').click();
+    control('[data-shift="0.01"]').click();
+    expect(control('.track-offset').textContent).toBe('3.210 s');
+    control('.track-click').click();
+    control('.track-flash').click();
+    click('song-tools-close');
+    expect(starts).toHaveLength(0);
+    video.confirm(0.75);
+    video.position(3.21);
+    video.state(1);
+    expect(starts.map(s => s.tone)).toEqual([1550]);
+    expect(button('song-tools-toggle').classList.contains('lit')).toBe(true);
+    expect(control('.track-pulse').textContent).toBe('1');
+    // 120 BPM at 75% has a 2/3 s period in real time.
+    for (let i = 1; i <= 33; i++) {
+      video.position(3.21 + 0.015 * i);
+      vi.advanceTimersByTime(20);
+    }
+    expect(starts.map(s => s.tone)).toEqual([1550, 975]);
+    expect(starts[1].at - starts[0].at).toBeCloseTo(2 / 3, 3);
+    expect(video.saveBeat).toHaveBeenCalledWith({ anchor: 3.21, flash: true, click: 55, enabled: true });
+    video.state(3);
+    video.position(4.71);
+    vi.advanceTimersByTime(1000);
+    expect(starts).toHaveLength(2);
+    expect(button('song-tools-toggle').classList.contains('lit')).toBe(false);
+    video.state(1);
+    expect(starts.at(-1)?.tone).toBe(1550);
+    expect(control('.track-pulse').textContent).toBe('1');
+    video.state(2);
+    expect(button('song-tools-toggle').classList.contains('lit')).toBe(false);
+    await video.open('example0002');
+    expect(close).toHaveBeenCalledOnce();
+    expect(control('.track-click').getAttribute('aria-pressed')).toBe('false');
+    expect(control('.track-offset').textContent).toBe('0.000 s');
+  } finally {
+    video.player.clear();
+    vi.unstubAllGlobals();
+  }
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('aligns to pending step seeks, clamps the anchor and flashes without enabling sound', async () => {
+  const video = await setup();
+  const panel = button('video-beat');
+  const set = panel.querySelector<HTMLButtonElement>('.track-set')!;
+  const offset = panel.querySelector('.track-offset')!;
+  panel.querySelector<HTMLButtonElement>('[data-shift="-0.01"]')!.click();
+  expect(offset.textContent).toBe('0.000 s');
+  step(1);
+  step(0.1);
+  set.click();
+  expect(offset.textContent).toBe('1.100 s');
+  video.position(1.1);
+  panel.querySelector<HTMLButtonElement>('.track-flash')!.click();
+  video.state(1);
+  expect(button('song-tools-toggle').classList.contains('lit')).toBe(true);
+  video.state(2);
+  video.player.clear();
+  expect(video.saveBeat).toHaveBeenCalledWith({ anchor: 1.1, click: 55, enabled: false, flash: true });
+  expect(panel.hidden).toBe(true);
 });

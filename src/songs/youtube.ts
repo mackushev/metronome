@@ -1,6 +1,7 @@
 import { mountBacking, type AudioPlayer } from './backing-player';
 import { AudioError, cachedAudio, downloadAudio } from './drive';
-import type { Backing, Mix } from './backing';
+import { bindVideoBeat } from './video-beat';
+import type { Backing, BeatSettings, Mix } from './backing';
 import type { SongCloud } from './model';
 import type { LoopActions } from './loops';
 import { bindPlayerLayout } from './player-layout';
@@ -64,7 +65,8 @@ export function bindPlayer(onPlay: () => void, actions: LoopActions) {
   const note = document.getElementById('song-speed-note')!;
   const slower = document.querySelector<HTMLButtonElement>('#song-slower')!;
   const faster = document.querySelector<HTMLButtonElement>('#song-faster')!;
-  const transport = bindTransport(actions);
+  const transport = bindTransport(actions, () => videoBeat.reset());
+  const videoBeat = bindVideoBeat(transport);
   const layout = bindPlayerLayout(screen, transport.followPlayback);
   let player: Player | undefined;
   let audio: AudioPlayer | undefined;
@@ -97,6 +99,7 @@ export function bindPlayer(onPlay: () => void, actions: LoopActions) {
     ready = false;
     download?.abort();
     download = undefined;
+    videoBeat.clear();
     player?.destroy();
     pendingMix = undefined;
     audio = undefined;
@@ -114,8 +117,10 @@ export function bindPlayer(onPlay: () => void, actions: LoopActions) {
 
   function syncSpeed(settled = false) {
     if (!player || !ready) return;
-    const actual = Math.round(player.getPlaybackRate() * 100);
-    transport.rate(actual / 100 || 1);
+    const rate = player.getPlaybackRate() || 1;
+    const actual = Math.round(rate * 100);
+    transport.rate(rate);
+    if (!audio) videoBeat.rate(rate);
     speed.disabled = player.getAvailablePlaybackRates().length <= 1 && actual === 100;
     // A reply for an earlier position can arrive while dragging the slider.
     if (!settled && requested !== undefined && requested !== actual) return;
@@ -207,8 +212,9 @@ export function bindPlayer(onPlay: () => void, actions: LoopActions) {
     };
   }
 
-  async function show(id: string) {
+  async function show(id: string, mix: Mix, save: (value: BeatSettings) => void) {
     clear();
+    videoBeat.open(mix, save);
     const current = generation;
     screen.textContent = 'Loading YouTube…';
     function fail(message: string) {
@@ -216,7 +222,7 @@ export function bindPlayer(onPlay: () => void, actions: LoopActions) {
       clear();
       const retry = document.createElement('button');
       retry.textContent = 'Retry';
-      retry.onclick = () => void show(id);
+      retry.onclick = () => void show(id, mix, save);
       screen.append(message, retry);
     }
     const unavailable = 'Could not load this video. Check your connection or open it on YouTube.';
@@ -235,6 +241,7 @@ export function bindPlayer(onPlay: () => void, actions: LoopActions) {
             window.clearTimeout(timeout);
             ready = true;
             transport.attach(player, id);
+            videoBeat.ready();
             if (actions.chapters) {
               chapters = new AbortController();
               void actions.chapters(id, chapters.signal).then(items => {
@@ -250,10 +257,10 @@ export function bindPlayer(onPlay: () => void, actions: LoopActions) {
           },
           onStateChange({ data }) {
             if (current !== generation || !ready) return;
+            if (data === 1) syncSpeed();
+            videoBeat.state(data === 1);
             transport.state(data);
-            if (data !== 1) return;
-            syncSpeed();
-            onPlay();
+            if (data === 1) onPlay();
           },
           onError({ data }) {
             fail([101, 150].includes(data) ? 'The owner disabled embedded playback.' : unavailable);
@@ -267,10 +274,11 @@ export function bindPlayer(onPlay: () => void, actions: LoopActions) {
     applyMix(value: Mix) {
       if (audio) { audio.applyMix(value); syncSpeed(); }
       else if (download) pendingMix = value;
+      else videoBeat.apply(value);
     },
     toggle: transport.toggle, syncLoops: transport.syncLoops,
     get active() { return transport.active; },
-    pause() { if (ready) player?.pauseVideo(); },
+    pause() { videoBeat.state(false); if (ready) player?.pauseVideo(); },
   };
 }
 

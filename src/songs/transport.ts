@@ -9,7 +9,7 @@ export interface VideoTransport {
   seekTo(seconds: number, allowSeekAhead: boolean): void;
 }
 
-export function bindTransport(actions: LoopActions) {
+export function bindTransport(actions: LoopActions, onSeek: () => void) {
   const el = (id: string) => document.getElementById(id)!;
   const button = (id: string) => el(id) as HTMLButtonElement;
   const play = button('song-play');
@@ -39,6 +39,7 @@ export function bindTransport(actions: LoopActions) {
     if (!player) return;
     const target = Math.min(duration || Infinity, Math.max(0, seconds));
     pending = { target, from: player.getCurrentTime(), until: performance.now() + 700 };
+    onSeek();
     player.seekTo(target, true);
     loops.update(target);
   }
@@ -106,6 +107,7 @@ export function bindTransport(actions: LoopActions) {
       if (loop && (seconds < loop.a || seconds >= loop.b)) loops.full();
       seekTo(seconds);
     },
+    position, duration: () => duration,
     loop: () => loops.active,
     attach, state, toggle, syncLoops: loops.sync, setChapters: loops.setChapters,
     followPlayback: loops.followPlayback,

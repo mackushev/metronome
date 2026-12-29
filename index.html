@@ -177,6 +177,14 @@
       </dialog>
       <main id="library" hidden>
         <div id="song-media" hidden>
+          <template id="track-anchor-template">
+            <div class="track-anchor">
+              <button type="button" class="track-set">Set beat 1 here</button>
+              <button type="button" data-shift="-0.01" aria-label="Grid 10 milliseconds earlier">−10 ms</button>
+              <span class="track-offset"></span>
+              <button type="button" data-shift="0.01" aria-label="Grid 10 milliseconds later">+10 ms</button>
+            </div>
+          </template>
           <template id="backing-template">
             <section class="backing" aria-label="Backing track">
               <div class="track-header">
@@ -202,17 +210,7 @@
                 <label>Track <input type="range" min="0" max="100" data-mix="audio" /></label>
                 <label>Click <input type="range" min="0" max="100" data-mix="click" /></label>
               </div>
-              <div class="track-grid">
-                <label>BPM<input type="number" min="20" max="300" step="0.01" data-mix="bpm" /></label>
-                <label>Beats<input type="number" min="1" max="16" data-mix="beats" /></label>
-                <label>Unit<select data-mix="unit"><option>2</option><option>4</option><option>8</option><option>16</option></select></label>
-              </div>
-              <div class="track-anchor">
-                <button type="button" class="track-set">Set beat 1 here</button>
-                <button type="button" data-shift="-0.01" aria-label="Grid 10 milliseconds earlier">−10 ms</button>
-                <span class="track-offset"></span>
-                <button type="button" data-shift="0.01" aria-label="Grid 10 milliseconds later">+10 ms</button>
-              </div>
+              <div class="track-alignment"></div>
               <small class="track-error" role="status"></small>
             </section>
           </template>
@@ -265,6 +263,16 @@
                   <button type="button" id="song-play" aria-label="Play video" disabled>▶</button>
                   <button type="button" data-seek="0.1" disabled>+0.1s</button>
                   <button type="button" data-seek="1" disabled>+1s</button>
+                </div>
+                <div id="video-beat" hidden>
+                  <div class="track-transport">
+                    <span class="track-pulse" aria-label="Beat"></span>
+                    <button class="track-click" type="button" aria-pressed="false">Click</button>
+                    <input type="range" min="0" max="100" data-mix="click" aria-label="Click volume" title="Click volume" />
+                    <button class="track-flash" type="button" aria-pressed="false">Flash</button>
+                  </div>
+                  <div class="track-alignment"></div>
+                  <small class="track-error" role="status"></small>
                 </div>
                 <div id="song-loop" role="group" aria-label="Repeat a section">
                   <button type="button" id="loop-mark" class="song-primary" disabled>Start loop</button>

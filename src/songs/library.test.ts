@@ -681,3 +681,37 @@ it('opens the main backing without loading YouTube and releases the video when s
   click('song-back');
   account(null);
 });
+
+it('syncs beat settings by YouTube version without reloading the current player', async () => {
+  click('mode-metronome');
+  account({ uid: 'user', label: 'User', photo: null });
+  click('mode-songs');
+  const song: Song = { title: 'Versions', artist: '', notes: '', bpm: 90, beats: 7, unit: 8, primary: 0,
+    videos: [{ id: 'example0001', label: 'One', category: 'Original' },
+      { id: 'example0002', label: 'Two', category: 'Lesson' }] };
+  const sync = () => snapshot(new Map([['demo', { ...song }]]), false);
+  sync();
+  el('song-list').querySelector('button')!.click();
+  await Promise.resolve();
+  playerEvents.at(-1)!.events.onReady();
+  const count = playerEvents.length;
+  const panel = el('video-beat');
+  const offset = () => panel.querySelector('.track-offset')!.textContent;
+  const settings = { anchor: 5.2, enabled: false, flash: true, click: 20 };
+  song.extensions = { videoBeats: { example0001: settings } };
+  sync();
+  expect(playerEvents).toHaveLength(count);
+  expect(offset()).toBe('5.200 s');
+  expect(panel.querySelector('.track-flash')!.getAttribute('aria-pressed')).toBe('true');
+  panel.querySelector<HTMLButtonElement>('[data-shift="-0.01"]')!.click();
+  versions()[1].click();
+  expect(updatePractice).toHaveBeenLastCalledWith('user', 'demo', {
+    videoBeats: { example0001: { ...settings, anchor: 5.19 } },
+  });
+  await Promise.resolve();
+  playerEvents.at(-1)!.events.onReady();
+  expect(offset()).toBe('0.000 s');
+  expect(panel.querySelector('.track-flash')!.getAttribute('aria-pressed')).toBe('false');
+  click('song-back');
+  account(null);
+});

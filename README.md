@@ -82,6 +82,17 @@ slider for steps of 1 second or 0.1 seconds and loop controls.
 Drag **Navigation** by its title or focus the title and use the arrow keys.
 Press **Home** on the title to return it to the speed slider.
 
+For a video, open **☰** and pause on the first beat of a bar. Press
+**Set beat 1 here**, then use **±10 ms** to fine-tune the alignment.
+Turn on **Click** for sound or **Flash** to light up the **☰** button
+on each beat. The slider between them adjusts click volume. The first
+beat gets a distinct sound and color. The player remembers the alignment,
+volume and switches separately for each video in the song.
+
+Video and backing tracks use the BPM and meter set in Studio. The click
+follows the actual playback speed and assumes a steady tempo. YouTube
+timing depends on the position reported by the embedded player.
+
 The timeline shows chapter ticks, personal ranges and the playback position.
 The list combines **YouTube** chapters and **★ Mine** sections in time order.
 Tap a row to play from there. Tap **↻** to repeat the section, then tap it
@@ -159,8 +170,8 @@ cache. Signing out leaves cached files on the device. Unlinking a version
 leaves its Drive file intact.
 
 1. Seek on the waveform to the first beat of any bar. Use **Set beat 1 here**
-   to align the grid. Set the original BPM and meter. Use **±10 ms** to nudge
-   the grid. This version assumes a constant tempo.
+   to align the grid. Use **±10 ms** to nudge the grid. Edit the song in
+   Studio to change the tempo or meter for all versions.
 2. Toggle **Click** or **Flash** and adjust the track and click levels.
    Change speed from 50% to 110% in 5% steps. The click follows playback
    speed and the player requests pitch preservation from the browser.

@@ -103,6 +103,8 @@ it('starts immediately and repeats manual loop boundaries even with legacy audio
   expect(el('#player-back').hidden).toBe(false);
   expect(el('#song-speed').getAttribute('aria-orientation')).toBe('vertical');
   expect(el('#chapter-gpt').hidden).toBe(true);
+  expect(el('#video-beat').hidden).toBe(true);
+  expect(document.querySelector('[data-mix=bpm], [data-mix=beats], [data-mix=unit]')).toBeNull();
   expect(el('#song-speed').min).toBe('50');
   set('#song-speed', '50');
   expect(media.playbackRate).toBe(0.5);

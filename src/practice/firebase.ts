@@ -1,11 +1,11 @@
-import { backingId, validMix } from '../songs/backing';
+import { backingId, validBeatSettings, validMix } from '../songs/backing';
 import { initializeApp, type FirebaseOptions } from 'firebase/app';
 import { getAuth, GoogleAuthProvider, onAuthStateChanged, reauthenticateWithPopup, signInWithPopup, signOut } from 'firebase/auth';
 import {
   collection, deleteDoc, doc, getCountFromServer, initializeFirestore, limit, query, onSnapshot, persistentLocalCache,
   persistentMultipleTabManager, runTransaction, setDoc, updateDoc, deleteField, writeBatch, type Firestore,
 } from 'firebase/firestore';
-import { parseSong, practiceId, type Song, type SongCloud } from '../songs/model';
+import { parseSong, practiceId, videoId, type Song, type SongCloud } from '../songs/model';
 import type { PracticeCloud } from './log';
 import { parseRecord, type PracticeRecord } from './sessions';
 
@@ -162,6 +162,10 @@ export function songCloud(db: Firestore): SongCloud {
         if (!backingId.test(key) || !validMix(mix)) throw new Error('Invalid audio settings');
         // Older installed clients reject the entire song if these fields are missing.
         fields['extensions.mixes.' + key] = { ...mix, snap: 'off', count: 0 };
+      }
+      for (const [key, beat] of Object.entries(patch.videoBeats ?? {})) {
+        if (!videoId.test(key) || !validBeatSettings(beat)) throw new Error('Invalid video beat settings');
+        fields['extensions.videoBeats.' + key] = beat;
       }
       await updateDoc(doc(songs(uid), id), fields);
     },

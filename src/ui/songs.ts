@@ -82,7 +82,7 @@ export function bindSongs(log: PracticeLog, actions: {
   let songs = new Map<string, Song>();
   let selected: string | null = null;
   let current: Song | undefined;
-  let playingAudio: string | undefined;
+  let playingSource: string | undefined;
   let creating = false;
   let loaded = false;
   let cached = false;
@@ -188,7 +188,7 @@ export function bindSongs(log: PracticeLog, actions: {
 
   function select(id: string | null, create = false) {
     player.clear();
-    playingAudio = undefined;
+    playingSource = undefined;
     grooves.clear();
     practiceStatus.textContent = '';
     editor.close();
@@ -254,19 +254,24 @@ export function bindSongs(log: PracticeLog, actions: {
   }
 
   function openSource(source: Song['videos'][number] | Backing) {
-    playingAudio = undefined;
-    if ('category' in source) return void player.show(source.id);
     if (!uid || !current || !selected || !log.songs) return;
     const owner = uid;
     const song = selected;
     const cloud = log.songs;
-    const id = playingAudio = source.id;
-    void player.showBacking(source, current.extensions?.mixes?.[id] ?? initialMix(current), owner, cloud, value => {
+    const id = playingSource = source.id;
+    function save(patch: PracticePatch) {
       if (log.owner !== owner) return;
-      void cloud.updatePractice(owner, song, { mixes: { [id]: value } }).catch(() => {
-        if (uid === owner && selected === song) practiceStatus.textContent = 'Audio settings not saved. Check Firestore access.';
+      void cloud.updatePractice(owner, song, patch).catch(() => {
+        if (uid === owner && selected === song) practiceStatus.textContent = 'Playback settings not saved. Check Firestore access.';
       });
-    }, songCover(current, source));
+    }
+    if ('category' in source) {
+      const mix = initialMix(current, current.extensions?.videoBeats?.[id]);
+      void player.show(id, mix, value => save({ videoBeats: { [id]: value } }));
+    } else {
+      const mix = initialMix(current, current.extensions?.mixes?.[id]);
+      void player.showBacking(source, mix, owner, cloud, value => save({ mixes: { [id]: value } }), songCover(current, source));
+    }
   }
 
   function renderStatus() {
@@ -373,10 +378,15 @@ export function bindSongs(log: PracticeLog, actions: {
       if (next && current && !writing) {
         const old = current;
         current = { ...old, loops: next.loops, grooves: next.grooves };
-        if (old.extensions) current.extensions = { ...old.extensions, mixes: next.extensions?.mixes };
-        if (playingAudio) {
-          const mix = next.extensions?.mixes?.[playingAudio];
-          if (mix && JSON.stringify(mix) !== JSON.stringify(old.extensions?.mixes?.[playingAudio])) player.applyMix(mix);
+        if (old.extensions || next.extensions) current.extensions = {
+          ...old.extensions, mixes: next.extensions?.mixes, videoBeats: next.extensions?.videoBeats,
+        };
+        if (playingSource) {
+          const id = playingSource;
+          const settings = (song: Song) => song.extensions?.mixes?.[id] ?? song.extensions?.videoBeats?.[id];
+          if (JSON.stringify(settings(old)) !== JSON.stringify(settings(next))) {
+            player.applyMix(initialMix(current, settings(next)));
+          }
         }
         if (!editing && JSON.stringify(next.loops) !== JSON.stringify(old.loops)) player.syncLoops();
         if (!editing && JSON.stringify(next.grooves) !== JSON.stringify(old.grooves)) grooves.render(next.grooves);

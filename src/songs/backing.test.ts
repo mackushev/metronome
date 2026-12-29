@@ -16,15 +16,26 @@ describe('backing track beat grid', () => {
     expect(beatAt(mix, beatTime(mix, -16))).toBeCloseTo(-16);
   });
 
+  it('takes tempo and meter from the song even with an older backing mix', () => {
+    const saved = { ...mix, enabled: true, speed: 80, click: 23, flash: true };
+    const song = { bpm: 90, beats: 7, unit: 8 };
+    expect(initialMix(song, saved)).toEqual({ ...saved, ...song });
+  });
+
   it('validates remote settings, audio references and audio loops independently of YouTube', () => {
     const song = { title: 'Backing', artist: '', notes: '', bpm: 111, beats: 4, unit: 4, videos: [], primary: 0,
       loops: { [newPracticeId()]: { video: track.id, a: 1, b: 2 } } };
-    const data = { audio: [track], mainAudio: track.id, mixes: { [track.id]: mix } };
+    const beat = { anchor: 3.04, click: 50, enabled: false, flash: true };
+    const data = { audio: [track], mainAudio: track.id, mixes: { [track.id]: mix }, videoBeats: { example0001: beat } };
     expect(parseSong({ ...song, extensions: data })).toBeTruthy();
     for (const bad of [{ speed: 25 }, { anchor: NaN }, { audio: 101 }, { beats: 0 }]) {
       expect(validMix({ ...mix, ...bad } as typeof mix)).toBe(false);
     }
-    for (const patch of [{ audio: [track, track] }, { mainAudio: 'missing' },
+    for (const patch of [{ videoBeats: { 'field.name': beat } },
+      { videoBeats: { example0001: { ...beat, anchor: -1 } } },
+      { videoBeats: { example0001: { ...beat, click: 130 } } },
+      { videoBeats: { example0001: { ...beat, enabled: 1 } } },
+      { audio: [track, track] }, { mainAudio: 'missing' },
       { audio: [{ ...track, driveId: '../escape' }] }, { mixes: { 'field.name': mix } }]) {
       expect(parseSong({ ...song, extensions: { ...data, ...patch } })).toBeNull();
     }

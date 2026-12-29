@@ -1,4 +1,4 @@
-import { backingId, validBacking, validMix, type Backing, type Mix } from './backing';
+import { backingId, validBacking, validBeatSettings, validMix, type Backing, type BeatSettings, type Mix } from './backing';
 import { BPM_MAX, BPM_MIN } from '../state';
 
 export const categories = ['Original', 'Lesson', 'Drumless', 'Cover', 'Other'] as const;
@@ -15,12 +15,18 @@ export interface SongLoop {
   groove?: string;
 }
 export interface PracticePatch {
+  videoBeats?: Record<string, BeatSettings>;
   mixes?: Record<string, Mix>;
   loops?: Record<string, SongLoop | null>;
   grooves?: Record<string, string | null>;
 }
 export interface Song {
-  extensions?: { audio?: Backing[]; mainAudio?: string; mixes?: Record<string, Mix> };
+  extensions?: {
+    audio?: Backing[];
+    mainAudio?: string;
+    mixes?: Record<string, Mix>;
+    videoBeats?: Record<string, BeatSettings>;
+  };
   title: string;
   artist: string;
   notes: string;
@@ -150,6 +156,8 @@ export function parseSong(raw: unknown): Song | null {
   if (ext?.mainAudio && !ext.audio?.some(item => item.id === ext.mainAudio)) return null;
   if (ext?.mixes !== undefined && (!ext.mixes || typeof ext.mixes !== 'object' || Array.isArray(ext.mixes) ||
       !Object.entries(ext.mixes).every(([id, value]) => backingId.test(id) && validMix(value)))) return null;
+  if (ext?.videoBeats !== undefined && (!ext.videoBeats || typeof ext.videoBeats !== 'object' || Array.isArray(ext.videoBeats) ||
+      !Object.entries(ext.videoBeats).every(([id, value]) => videoId.test(id) && validBeatSettings(value)))) return null;
   return song;
 }
 
