@@ -203,13 +203,13 @@ it('navigates from guest to Studio, creates a song with two lessons, rehearses a
   await Promise.resolve();
   expect(document.documentElement.scrollTop).toBe(0);
   expect(el('song-index').hidden).toBe(true);
-  expect(document.activeElement).toBe(el('song-back'));
+  expect(document.activeElement).toBe(el('player-back'));
   expect(el('song-version').hidden).toBe(true);
   expect(versions()).toHaveLength(0);
   expect(el('song-media').hidden).toBe(false);
   expect(playerEvents.at(-1)?.videoId).toBe('example0001');
   el('song-list').scrollTop = 0;
-  click('song-back');
+  click('player-back');
   expect(el('song-list').scrollTop).toBe(100);
   expect(document.documentElement.scrollTop).toBe(250);
   expect(document.activeElement?.textContent).toContain(single.title);

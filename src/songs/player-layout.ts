@@ -1,4 +1,20 @@
+// Compare the visible 16:9 picture, not the area of a letterboxed iframe.
+export function videoLayout(width: number, height: number, expanded?: boolean) {
+  const ratio = 16 / 9;
+  // Give the picture priority if a full-width frame takes at least 3/4 of the window.
+  if (!(expanded ?? (width / ratio >= height * 0.75))) return 'inline';
+  const bottom = Math.min(width, (height - 58) * ratio);
+  const side = Math.min(width - 64, height * ratio);
+  return height >= 320 && side > bottom ? 'side' : 'bottom';
+}
+
 export function bindPlayerLayout(screen: HTMLElement) {
+  const app = document.getElementById('app')!;
+  const versions = document.getElementById('song-version')!;
+  const player = document.getElementById('song-player')!;
+  const size = document.getElementById('player-size')!;
+  const back = document.getElementById('player-back')!;
+  let expanded: boolean | undefined;
   const bar = document.querySelector<HTMLElement>('.song-speed-control')!;
   const toggle = document.getElementById('song-tools-toggle')!;
   const panel = document.getElementById('song-tools')!;
@@ -15,6 +31,11 @@ export function bindPlayerLayout(screen: HTMLElement) {
       const y = Math.max(8, Math.min(position.y, window.innerHeight - height - 8));
       panel.style.left = x + 'px';
       panel.style.top = y + 'px';
+      return;
+    }
+    if (player.dataset.layout === 'side') {
+      panel.classList.remove('below');
+      panel.style.maxHeight = '';
       return;
     }
     const rect = bar.getBoundingClientRect();
@@ -94,7 +115,36 @@ export function bindPlayerLayout(screen: HTMLElement) {
   });
   window.addEventListener('scroll', placePanel, { passive: true });
 
+  back.onclick = () => document.getElementById('song-back')!.click();
+  size.onclick = () => {
+    expanded = !player.dataset.layout;
+    fit();
+    (document.scrollingElement ?? document.documentElement).scrollTop = 0;
+  };
+
   function fit() {
+    if (player.closest('[hidden]')) return;
+    const layout = videoLayout(document.documentElement.clientWidth || window.innerWidth, window.innerHeight, expanded);
+    const large = layout !== 'inline';
+    back.hidden = !large;
+    size.setAttribute('aria-pressed', String(large));
+    size.title = large ? 'Show song details' : 'Expand video';
+    size.setAttribute('aria-label', size.title);
+    if (!large) delete player.dataset.layout;
+    else if (player.dataset.layout !== layout) {
+      player.dataset.layout = layout;
+      (document.scrollingElement ?? document.documentElement).scrollTop = 0;
+    }
+    // The picker precedes the header in side mode and can wrap onto multiple lines.
+    if (layout === 'side' && !versions.hidden) {
+      app.style.setProperty('--version-height', versions.offsetHeight + 'px');
+    } else {
+      app.style.removeProperty('--version-height');
+    }
+    if (large) {
+      placePanel();
+      return;
+    }
     const video = screen.getBoundingClientRect();
     if (!video.width) return;
     const controls = bar.getBoundingClientRect();
@@ -124,5 +174,13 @@ export function bindPlayerLayout(screen: HTMLElement) {
     bar.style.setProperty('--speed-change', Math.round(amount * 100) + '%');
   }
 
-  return { fit, colorSpeed, close: () => showPanel(false) };
+  function showVideo() {
+    fit();
+    if (player.dataset.layout) {
+      (document.scrollingElement ?? document.documentElement).scrollTop = 0;
+      back.focus({ preventScroll: true });
+    }
+  }
+
+  return { showVideo, colorSpeed, close: () => showPanel(false) };
 }

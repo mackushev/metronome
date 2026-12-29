@@ -205,58 +205,67 @@
             </div>
             <div id="song-media">
               <div id="song-version" role="group" aria-label="YouTube version" hidden></div>
-              <div id="song-screen"></div>
-              <div class="song-speed-control">
-                <label for="song-speed">Speed</label>
-                <button type="button" id="song-slower" aria-label="Decrease speed by 5%" disabled>−5%</button>
-                <input id="song-speed" type="range" min="70" max="110" step="5" value="100"
-                  aria-valuetext="100%" aria-describedby="song-speed-note" disabled />
-                <button type="button" id="song-faster" aria-label="Increase speed by 5%" disabled>+5%</button>
-                <output id="song-speed-value" for="song-speed">100%</output>
-                <button type="button" id="song-speed-reset" aria-label="Reset speed to 100%" title="Reset speed to 100%" disabled>↺</button>
-                <button type="button" id="song-tools-toggle" aria-label="Position and loops" title="Position and loops"
-                  aria-expanded="false" aria-haspopup="dialog" aria-controls="song-tools">
-                  <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-                  </svg>
-                </button>
-                <div id="song-tools" role="dialog" aria-labelledby="song-tools-title" hidden>
-                  <div class="song-bar">
-                    <strong id="song-tools-title" tabindex="0" title="Drag or use arrow keys to move · Home to reset">
-                      <svg viewBox="0 0 12 20" width="12" height="20" fill="currentColor" aria-hidden="true">
-                        <circle cx="3" cy="4" r="1.5"/><circle cx="9" cy="4" r="1.5"/>
-                        <circle cx="3" cy="10" r="1.5"/><circle cx="9" cy="10" r="1.5"/>
-                        <circle cx="3" cy="16" r="1.5"/><circle cx="9" cy="16" r="1.5"/>
-                      </svg>
-                      Position &amp; loops
-                    </strong>
-                    <button id="song-tools-close" type="button" aria-label="Close playback controls">✕</button>
-                  </div>
-                  <div id="song-steps" role="group" aria-label="Playback position">
-                    <button type="button" data-seek="-1" disabled>−1s</button>
-                    <button type="button" data-seek="-0.1" disabled>−0.1s</button>
-                    <button type="button" id="song-play" aria-label="Play video" disabled>▶</button>
-                    <button type="button" data-seek="0.1" disabled>+0.1s</button>
-                    <button type="button" data-seek="1" disabled>+1s</button>
-                  </div>
-                  <div id="song-loop" role="group" aria-label="Repeat a section">
-                    <button type="button" id="loop-mark" class="song-primary" disabled>Start loop</button>
-                    <button type="button" id="loop-full" aria-pressed="true" disabled>Full song</button>
-                  </div>
-                  <small id="loop-status" role="status"></small>
-                  <div id="loop-trim" hidden>
-                    <div role="group" aria-label="Adjust loop start by 0.1 seconds">
-                      <button type="button" id="loop-a-minus" aria-label="Start 0.1 seconds earlier">−</button>
-                      <span>A <span id="loop-a"></span></span>
-                      <button type="button" id="loop-a-plus" aria-label="Start 0.1 seconds later">+</button>
+              <div id="song-player">
+                <div id="song-screen"></div>
+                <div class="song-speed-control">
+                  <button type="button" id="player-back" title="All songs" aria-label="All songs" hidden>←</button>
+                  <label for="song-speed">Speed</label>
+                  <button type="button" id="song-slower" aria-label="Decrease speed by 5%" disabled>−5%</button>
+                  <input id="song-speed" type="range" min="70" max="110" step="5" value="100"
+                    aria-valuetext="100%" aria-describedby="song-speed-note" disabled />
+                  <button type="button" id="song-faster" aria-label="Increase speed by 5%" disabled>+5%</button>
+                  <output id="song-speed-value" for="song-speed">100%</output>
+                  <button type="button" id="song-speed-reset" aria-label="Reset speed to 100%" title="Reset speed to 100%" disabled>↺</button>
+                  <button type="button" id="player-size" title="Expand video" aria-label="Expand video" aria-pressed="false">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                      <path class="expand" d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/>
+                      <path class="shrink" d="M9 3v6H3m18 0h-6V3M3 15h6v6m6 0v-6h6"/>
+                    </svg>
+                  </button>
+                  <button type="button" id="song-tools-toggle" aria-label="Position and loops" title="Position and loops"
+                    aria-expanded="false" aria-haspopup="dialog" aria-controls="song-tools">
+                    <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+                    </svg>
+                  </button>
+                  <div id="song-tools" role="dialog" aria-labelledby="song-tools-title" hidden>
+                    <div class="song-bar">
+                      <strong id="song-tools-title" tabindex="0" title="Drag or use arrow keys to move · Home to reset">
+                        <svg viewBox="0 0 12 20" width="12" height="20" fill="currentColor" aria-hidden="true">
+                          <circle cx="3" cy="4" r="1.5"/><circle cx="9" cy="4" r="1.5"/>
+                          <circle cx="3" cy="10" r="1.5"/><circle cx="9" cy="10" r="1.5"/>
+                          <circle cx="3" cy="16" r="1.5"/><circle cx="9" cy="16" r="1.5"/>
+                        </svg>
+                        Position &amp; loops
+                      </strong>
+                      <button id="song-tools-close" type="button" aria-label="Close playback controls">✕</button>
                     </div>
-                    <div role="group" aria-label="Adjust loop end by 0.1 seconds">
-                      <button type="button" id="loop-b-minus" aria-label="End 0.1 seconds earlier">−</button>
-                      <span>B <span id="loop-b"></span></span>
-                      <button type="button" id="loop-b-plus" aria-label="End 0.1 seconds later">+</button>
+                    <div id="song-steps" role="group" aria-label="Playback position">
+                      <button type="button" data-seek="-1" disabled>−1s</button>
+                      <button type="button" data-seek="-0.1" disabled>−0.1s</button>
+                      <button type="button" id="song-play" aria-label="Play video" disabled>▶</button>
+                      <button type="button" data-seek="0.1" disabled>+0.1s</button>
+                      <button type="button" data-seek="1" disabled>+1s</button>
                     </div>
+                    <div id="song-loop" role="group" aria-label="Repeat a section">
+                      <button type="button" id="loop-mark" class="song-primary" disabled>Start loop</button>
+                      <button type="button" id="loop-full" aria-pressed="true" disabled>Full song</button>
+                    </div>
+                    <small id="loop-status" role="status"></small>
+                    <div id="loop-trim" hidden>
+                      <div role="group" aria-label="Adjust loop start by 0.1 seconds">
+                        <button type="button" id="loop-a-minus" aria-label="Start 0.1 seconds earlier">−</button>
+                        <span>A <span id="loop-a"></span></span>
+                        <button type="button" id="loop-a-plus" aria-label="Start 0.1 seconds later">+</button>
+                      </div>
+                      <div role="group" aria-label="Adjust loop end by 0.1 seconds">
+                        <button type="button" id="loop-b-minus" aria-label="End 0.1 seconds earlier">−</button>
+                        <span>B <span id="loop-b"></span></span>
+                        <button type="button" id="loop-b-plus" aria-label="End 0.1 seconds later">+</button>
+                      </div>
+                    </div>
+                    <div id="loop-list" role="group" aria-label="Saved loops" hidden></div>
                   </div>
-                  <div id="loop-list" role="group" aria-label="Saved loops" hidden></div>
                 </div>
               </div>
               <small id="song-speed-note" role="status"></small>

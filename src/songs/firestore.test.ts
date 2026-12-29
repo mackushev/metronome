@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { deleteApp, initializeApp } from 'firebase/app';
-import { connectFirestoreEmulator, getFirestore, collection, getDocs, getDoc, setDoc, doc } from 'firebase/firestore';
+import { connectFirestoreEmulator, getFirestore, collection, getDocs, getDoc, setDoc, deleteDoc, doc } from 'firebase/firestore';
 import { expect, it, vi } from 'vitest';
 import { songCloud } from '../practice/firebase';
 import { newPracticeId, type Song } from './model';
@@ -38,7 +38,7 @@ it.skipIf(!process.env.METRONOME_EMULATOR_PORT)('syncs private songs through the
       await expect(songCloud(db).remove(uid, id)).rejects.toMatchObject(denied);
     }
     for (const patch of [{ bpm: 301 }, { unit: 5 }, { primary: 1 }, { extra: 'unexpected' },
-      { loops: [] }, { grooves: 'invalid' }]) {
+      { loops: [] }, { grooves: 'invalid' }, { extensions: [] }]) {
       await expect(desktop.save(uid, id, { ...song, ...patch } as Song)).rejects.toMatchObject(denied);
     }
     const imported = { ...updated, notes: 'stale', bpm: 140, videos: [
@@ -58,11 +58,14 @@ it.skipIf(!process.env.METRONOME_EMULATOR_PORT)('syncs private songs through the
     const ref = doc(databases[0], 'users', uid, 'settings', 'songOrder');
     await expect(setDoc(ref, { ids: 5 })).rejects.toMatchObject(denied);
     await expect(setDoc(ref, { ids: [], extra: true })).rejects.toMatchObject(denied);
+    await expect(deleteDoc(ref)).rejects.toMatchObject(denied);
     for (const db of databases.slice(2)) {
       await expect(getDoc(doc(db, 'users', uid, 'settings', 'songOrder'))).rejects.toMatchObject(denied);
       await expect(songCloud(db).saveOrder(uid, [id])).rejects.toMatchObject(denied);
     }
     const groove = 'https://www.mikeslessons.com/groove/?Title=Practice';
+    const extensions = { cues: [{ bar: 8, label: 'Fill' }], stage: { blink: true } };
+    await setDoc(doc(databases[0], 'users', uid, 'songs', id), { extensions }, { merge: true });
     const first = newPracticeId(), second = newPracticeId(), link = newPracticeId();
     const loop = { video: updated.videos[1].id, a: 10, b: 12, groove };
     const other = { video: updated.videos[0].id, a: 0, b: 5 };
@@ -74,7 +77,7 @@ it.skipIf(!process.env.METRONOME_EMULATOR_PORT)('syncs private songs through the
     await desktop.importSongs(uid, [{ id, existing: true, song: imported }]);
     await vi.waitFor(() => expect(copy.get(id)).toMatchObject({
       title: 'Renamed', loops: { [first]: loop, [second]: other }, grooves: { [link]: groove },
-      videos: imported.videos,
+      videos: imported.videos, extensions,
     }));
     for (const db of databases.slice(2)) {
       await expect(songCloud(db).updatePractice(uid, id, { loops: { [first]: null } })).rejects.toMatchObject(denied);
@@ -92,6 +95,47 @@ it.skipIf(!process.env.METRONOME_EMULATOR_PORT)('syncs private songs through the
   } finally {
     stop();
     stopOrder();
+    await Promise.all(apps.map(app => deleteApp(app)));
+  }
+}, 20000);
+
+it.skipIf(!process.env.METRONOME_EMULATOR_PORT)('isolates future private data without granting access to other paths', async () => {
+  const uid = randomUUID();
+  const apps = Array.from({ length: 4 }, () => initializeApp({ projectId: 'demo-metronome' }, randomUUID()));
+  const [desktop, phone, other, guest] = apps.map((app, index) => {
+    const db = getFirestore(app);
+    connectFirestoreEmulator(db, '127.0.0.1', Number(process.env.METRONOME_EMULATOR_PORT),
+      index === 3 ? {} : { mockUserToken: { sub: index < 2 ? uid : randomUUID() } });
+    return db;
+  });
+  const denied = { code: 'permission-denied' };
+  const base = 'users/' + uid;
+  try {
+    for (const suffix of ['private/presets', 'private/sets/items/live', 'settings/player']) {
+      const path = base + '/' + suffix;
+      await setDoc(doc(desktop, path), { version: 1 });
+      await setDoc(doc(phone, path), { version: 2, options: { enabled: true } });
+      expect((await getDoc(doc(desktop, path))).data()?.version).toBe(2);
+      for (const db of [other, guest]) {
+        await expect(getDoc(doc(db, path))).rejects.toMatchObject(denied);
+        await expect(setDoc(doc(db, path), { version: 3 })).rejects.toMatchObject(denied);
+        await expect(deleteDoc(doc(db, path))).rejects.toMatchObject(denied);
+      }
+    }
+    const items = base + '/private/sets/items';
+    expect((await getDocs(collection(phone, items))).size).toBe(1);
+    for (const db of [other, guest]) {
+      await expect(getDocs(collection(db, items))).rejects.toMatchObject(denied);
+      await expect(setDoc(doc(db, items, 'new'), { owner: uid })).rejects.toMatchObject(denied);
+    }
+    for (const path of [base, base + '/roles/admin', base + '/sessions/id/notes/one', 'public/sets']) {
+      await expect(getDoc(doc(desktop, path))).rejects.toMatchObject(denied);
+      await expect(setDoc(doc(desktop, path), { enabled: true })).rejects.toMatchObject(denied);
+    }
+    await deleteDoc(doc(phone, items, 'live'));
+    await deleteDoc(doc(desktop, base, 'settings', 'player'));
+    expect((await getDocs(collection(desktop, items))).empty).toBe(true);
+  } finally {
     await Promise.all(apps.map(app => deleteApp(app)));
   }
 }, 20000);

@@ -128,7 +128,7 @@ export function bindPlayer(onPlay: () => void, actions: LoopActions) {
     clear();
     const current = generation;
     screen.textContent = 'Loading YouTube…';
-    layout.fit();
+    layout.showVideo();
     function fail(message: string) {
       if (current !== generation) return;
       clear();

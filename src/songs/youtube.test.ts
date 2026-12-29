@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { SongLoop } from './model';
 import { bindPlayer } from './youtube';
+import { videoLayout } from './player-layout';
 
 const steps = [70, 75, 80, 85, 90, 95, 100, 105, 110];
 
@@ -11,6 +12,7 @@ async function setup(rates = steps.map(n => n / 100)) {
   let owner = 'user';
   const records: Record<string, Record<string, SongLoop>> = { user: {} };
   document.body.innerHTML = readFileSync('index.html', 'utf8').match(/<body>([\s\S]*)<\/body>/)![1];
+  for (const id of ['library', 'library-body', 'song-detail']) document.getElementById(id)!.hidden = false;
   const slider = document.querySelector<HTMLInputElement>('#song-speed')!;
   const output = document.querySelector<HTMLOutputElement>('#song-speed-value')!;
   const reset = document.querySelector<HTMLButtonElement>('#song-speed-reset')!;
@@ -371,8 +373,74 @@ it('keeps the active loop when closing the position panel and dismisses it on vi
   video.player.clear();
 });
 
+it.each([
+  [1280, 800, 'bottom'], [1024, 768, 'bottom'], [1280, 720, 'side'],
+  [1366, 640, 'side'], [1920, 1080, 'side'], [844, 390, 'side'], [640, 300, 'bottom'],
+  [768, 1024, 'inline'], [390, 844, 'inline'],
+] as const)('chooses a layout for %i × %i', (width, height, layout) => {
+  expect(videoLayout(width, height)).toBe(layout);
+});
+
+it('keeps the active YouTube instance and loop across rotation and manual resizing', async () => {
+  const width = vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(1600);
+  try {
+    const video = await setup();
+    const player = document.getElementById('song-player')!;
+    const mount = document.getElementById('song-screen')!.firstChild;
+    expect(player.dataset.layout).toBe('side');
+    expect(button('player-back').hidden).toBe(false);
+    click('song-tools-toggle');
+    click('loop-mark');
+    video.position(10);
+    click('loop-mark');
+    click('song-tools-close');
+    width.mockReturnValue(580);
+    window.dispatchEvent(new Event('resize'));
+    expect(player.dataset.layout).toBeUndefined();
+    width.mockReturnValue(1600);
+    window.dispatchEvent(new Event('resize'));
+    expect(player.dataset.layout).toBe('side');
+    click('player-size');
+    expect(player.dataset.layout).toBeUndefined();
+    expect(button('player-back').hidden).toBe(true);
+    click('player-size');
+    expect(player.dataset.layout).toBe('side');
+    expect(document.getElementById('song-screen')!.firstChild).toBe(mount);
+    expect(selected()).toHaveLength(1);
+    expect(video.pauseVideo).not.toHaveBeenCalled();
+    video.player.clear();
+  } finally { width.mockRestore(); }
+});
+
+it('reserves space above the header only for visible versions with a side toolbar', async () => {
+  const width = vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(1600);
+  try {
+    const video = await setup();
+    const versions = document.getElementById('song-version')!;
+    const height = vi.spyOn(versions, 'offsetHeight', 'get').mockReturnValue(42);
+    const space = () => document.getElementById('app')!.style.getPropertyValue('--version-height');
+    expect(space()).toBe('');
+    versions.hidden = false;
+    window.dispatchEvent(new Event('resize'));
+    expect(space()).toBe('42px');
+    height.mockReturnValue(82);
+    window.dispatchEvent(new Event('resize'));
+    expect(space()).toBe('82px');
+    width.mockReturnValue(1024);
+    window.dispatchEvent(new Event('resize'));
+    expect(space()).toBe('');
+    width.mockReturnValue(1600);
+    window.dispatchEvent(new Event('resize'));
+    expect(space()).toBe('82px');
+    click('player-size');
+    expect(space()).toBe('');
+    video.player.clear();
+  } finally { width.mockRestore(); }
+});
+
 it('reserves the measured header, gap and speed controls when the title wraps', async () => {
   const video = await setup();
+  click('player-size');
   const screen = document.getElementById('song-screen')!;
   const bar = video.slider.parentElement!;
   let top = 170;

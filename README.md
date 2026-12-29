@@ -50,6 +50,12 @@ The order syncs through `users/{uid}/settings/songOrder`. If Firestore
 denies access, the browser keeps a local copy. After publishing the rules,
 reload the page and move a song to sync that order.
 
+Wide screens open the video above the page header. The speed controls sit
+below the video or along its right edge, whichever leaves more room for a
+16:9 frame. Use the resize button next to **☰** to switch layouts without
+restarting playback. With the speed controls on the right, scroll down
+to switch between versions directly below the video, above the page header.
+
 Drag **Speed** or use **−5%** and **+5%** between 70% and 110%. Use **↺** to return to 100%.
 If YouTube rounds or declines a speed, the slider shows the confirmed
 playback speed and explains the difference.
@@ -79,7 +85,7 @@ Close it to return to the same loop and press play to resume.
 
 On phones, you can manage loops and grooves. Song metadata stays in desktop Studio.
 Search by title or artist and select a song
-to open the full-width player. **← All songs** returns to the same search and
+to open the player. **← All songs** returns to the same search and
 scroll position. **Metronome →** opens the main metronome at the saved
 song BPM with playback stopped.
 Your meter, trainer, accents and subdivisions stay unchanged. Enter **Stage**
@@ -248,6 +254,23 @@ Pushes to `main` are deployed to GitHub Pages automatically
 before deploying Songs. Older rules may deny the song collection or reject
 the optional `loops` and `grooves` maps or the private song order document.
 Existing session records need no migration.
+
+### Adding private features without changing Firestore rules
+
+Use the signed-in user's UID for all paths. The current rules support the
+following patterns without another rules release.
+
+| Data | Where to store it |
+|---|---|
+| A personal collection such as rehearsal sets | `users/{uid}/private/sets/items/{setId}` and nested documents |
+| A preference read by name | `users/{uid}/settings/{name}`. The existing `songOrder` document has a fixed format. |
+| Extra song metadata | A feature key inside the optional `extensions` map on the song, such as `extensions.cues` |
+
+These are user-writable values. Validate each feature's data when reading it
+and update only its own fields. Keep roles, access grants and server-managed
+values outside these paths. Shared libraries and changes to core song or
+session constraints require a separate access review. Keep the recursive
+match scoped to `private` so it cannot override checks on other documents.
 
 To check sync, sign in on two browsers with the same account. Start a session
 in one, extend it in the other, then finish it. Both should show one completed

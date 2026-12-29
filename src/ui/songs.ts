@@ -209,9 +209,11 @@ export function bindSongs(log: PracticeLog, actions: {
     const { videos, primary } = current;
     versions.hidden = videos.length < 2;
     if (!videos.length) return;
+    if (!versions.hidden) renderVersions(videos, primary);
     void player.show(videos[primary].id);
-    if (versions.hidden) return;
+  }
 
+  function renderVersions(videos: Song['videos'], primary: number) {
     const counts = new Map<string, number>();
     for (const { category } of videos) counts.set(category, (counts.get(category) ?? 0) + 1);
     const seen = new Map<string, number>();
