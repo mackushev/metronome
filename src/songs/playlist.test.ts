@@ -78,7 +78,7 @@ it('follows all Data API pages and reports unavailable items and duplicates', as
 
 function setup() {
   document.body.innerHTML = readFileSync('index.html', 'utf8').match(/<body>([\s\S]*)<\/body>/)![1];
-  const dialog = document.querySelector('dialog')!;
+  const dialog = document.querySelector<HTMLDialogElement>('#playlist-dialog')!;
   dialog.showModal = () => { dialog.open = true; };
   dialog.close = () => { dialog.open = false; };
   const destroy = vi.fn();

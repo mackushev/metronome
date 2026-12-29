@@ -28,6 +28,7 @@ import { applyTheme } from './themes';
 import { bindPractice } from './ui/practice';
 import { bindSongs, isLibrary } from './ui/songs';
 import { bindSessionMenu } from './ui/session-menu';
+import { bindCastTest } from './ui/cast-test';
 
 // --- Determine the initial mode: URL wins, then localStorage, then default ---
 const savedSettings = loadSettings();
@@ -42,6 +43,7 @@ const store = new Store(savedSettings);
 const engine = new MetronomeEngine(() => store.get());
 const practice = bindPractice();
 const sessionMenu = bindSessionMenu(practice);
+bindCastTest();
 
 // Make sure the address bar reflects the active mode from the very start.
 // `replaceMode` does *not* create a new back-stack entry.
@@ -283,6 +285,7 @@ window.addEventListener('pagehide', () => {
   if (engine.running) togglePlay();
 });
 window.addEventListener('keydown', (event) => {
+  if (document.getElementById('cast-dialog')?.hasAttribute('open')) return;
   const target = event.target instanceof Element ? event.target : null;
   const interactive = target?.closest(
     'button, input, select, textarea, a[href], [role="button"], [contenteditable]:not([contenteditable="false"])',

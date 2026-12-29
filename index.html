@@ -42,6 +42,13 @@
           <button class="mode-pill" id="mode-polyrhythm" type="button" aria-label="Polyrhythm"><span>Polyrhythm</span><span class="short-mode">Poly</span></button>
           <button class="mode-pill" id="mode-songs" type="button">Songs</button>
         </nav>
+        <button id="cast-test" class="settings-toggle" type="button" aria-label="Test Google Cast"
+                aria-haspopup="dialog" aria-controls="cast-dialog" title="Test Google Cast">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <path d="M2 8V5a1 1 0 0 1 1-1h18a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-7M2 11a9 9 0 0 1 9 9M2 15a5 5 0 0 1 5 5"/>
+            <circle cx="2.6" cy="19.4" r="1.4" stroke="none" fill="currentColor"/>
+          </svg>
+        </button>
         <div class="session-menu" id="session-menu">
           <button type="button" class="settings-toggle" id="session-toggle" aria-label="Start session"
                   aria-expanded="false" aria-haspopup="dialog" aria-controls="session-panel" title="Start session">
@@ -151,6 +158,19 @@
           </div>
         </div>
       </header>
+      <dialog id="cast-dialog" aria-labelledby="cast-title" aria-describedby="cast-description">
+        <div class="session-heading">
+          <strong id="cast-title">Google Cast test</strong>
+          <button type="button" id="cast-close" aria-label="Close and disconnect">✕</button>
+        </div>
+        <p id="cast-description">Choose a TV to play an 8-second test clip. Each flash should match a click. Your songs and screen stay private.</p>
+        <div id="cast-status" role="status" aria-live="polite"></div>
+        <div class="cast-actions">
+          <button type="button" class="btn" id="cast-start" disabled>Choose TV</button>
+          <button type="button" class="btn" id="cast-stop" hidden>Disconnect</button>
+        </div>
+        <small>Use Chrome and connect both devices to the same Wi-Fi. Guest networks may block discovery. Closing this test disconnects the TV.</small>
+      </dialog>
       <main id="library" hidden>
         <div class="song-bar">
           <button type="button" id="song-back" hidden>← All songs</button>

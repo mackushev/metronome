@@ -20,6 +20,23 @@ Use the top navigation to switch modes. Open Studio from Songs on a computer.
 | **Songs** | `/songs` | Practice with a video or backing track, loop a section or open the metronome at the song tempo |
 | **Studio** | `/studio` | Create, edit and delete song cards on a computer |
 
+### Test a TV with Google Cast
+
+Open Metronome in Chrome on Android and connect to the same Wi-Fi as the
+TV. Tap the Cast icon next to the session timer, then **Choose TV**.
+The TV should show two rounds of four flashes with one click per flash.
+Use **Play again** to repeat, or **Disconnect** to finish. Closing the
+test also ends its Cast session.
+
+This checks device discovery and playback of a public eight-second clip.
+The [default receiver](https://developers.google.com/cast/docs/web_receiver)
+gets the clip URL. No sign-in, song files or screen sharing are involved.
+Live metronome playback, Stage and YouTube controls stay on the tablet.
+If the TV is missing, check Google Cast support and whether the studio
+network isolates devices. The TV needs internet access to fetch the clip.
+To rebuild it, run `node scripts/make-cast-check.mjs /path/to/bold.ttf`
+with FFmpeg installed.
+
 ### Song library
 
 Sign in with the same Google account in Settings on both devices. Open

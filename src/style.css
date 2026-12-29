@@ -2493,7 +2493,7 @@ body {
 .session-choice button { width: 58px; color: var(--accent); }
 .session-extend button { flex: 1; padding-inline: 4px; }
 .session-panel .btn:hover { border-color: var(--accent); color: var(--accent); }
-#session-close {
+#session-close, #cast-close {
   width: 36px;
   height: 36px;
   margin: -4px -6px -4px 0;
@@ -2586,7 +2586,7 @@ body {
   #mode-songs { flex: 0.7; }
   #mode-exercises { flex: 0.92; }
 }
-@media (max-width: 500px) {
+@media (max-width: 540px) {
   .mode-pill span:first-child { display: none; }
   .mode-pill .short-mode { display: inline; }
   .mode-pill { font-size: clamp(11px, 3.45vw, 14px); }
@@ -2960,7 +2960,7 @@ body {
 .video-row:first-child { border: 0; padding-top: 0; }
 #song-editor .video-row:only-child:not(.has-video) { grid-template-columns: 100%; }
 
-#playlist-dialog, #groove-dialog {
+#playlist-dialog, #groove-dialog, #cast-dialog {
   box-sizing: border-box;
   width: min(94vw, 760px);
   max-height: 90dvh;
@@ -2971,7 +2971,26 @@ body {
   padding: clamp(14px, 3vw, 24px);
 }
 #playlist-dialog[open] { display: flex; flex-direction: column; gap: 14px; }
-#playlist-dialog::backdrop, #groove-dialog::backdrop { background: rgb(0 0 0 / 65%); }
+#playlist-dialog::backdrop, #groove-dialog::backdrop, #cast-dialog::backdrop { background: rgb(0 0 0 / 65%); }
+#cast-test { pointer-events: auto; flex: none; }
+@media (max-width: 360px) {
+  .top-bar .settings-toggle { width: 36px; }
+}
+#cast-dialog { width: min(94vw, 400px); box-shadow: var(--popup-shadow); }
+#cast-dialog[open] { display: grid; gap: 16px; }
+#cast-title { font: var(--display-weight) 22px/1.2 var(--font-display); }
+#cast-description { margin: 0; line-height: 1.45; }
+#cast-dialog small { color: var(--dim); line-height: 1.5; }
+#cast-status {
+  padding: 12px; border-radius: var(--control-radius); background: var(--bg);
+  overflow-wrap: anywhere; color: var(--text); line-height: 1.4;
+}
+#cast-status[data-state=playing] { color: var(--trainer); }
+#cast-status[data-state=error] { color: var(--warn); }
+.cast-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.cast-actions button { min-height: 44px; flex: auto; }
+#cast-start { background: var(--accent); color: var(--play-text); font-weight: 650; }
+#cast-start:disabled { opacity: 0.55; cursor: default; }
 #groove-dialog { width: min(94vw, 520px); }
 #playlist-choice:not([hidden]) { display: flex; gap: 10px; flex-wrap: wrap; }
 #playlist-form, .playlist-track {
