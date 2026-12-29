@@ -112,6 +112,7 @@ export function bindTransport(actions: LoopActions, onSeek: () => void) {
     attach, state, toggle, syncLoops: loops.sync, setChapters: loops.setChapters,
     followPlayback: loops.followPlayback,
     rate(speed: number) { loops.update(position(), speed); },
+    get playing() { return playing; },
     get active() { return playing || loops.marking || !!loops.active; },
   };
 }

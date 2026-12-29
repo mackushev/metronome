@@ -1,3 +1,4 @@
+import { validRefs, type Score, type ScoreRef } from './scores';
 import { backingId, validBacking, validBeatSettings, validMix, type Backing, type BeatSettings, type Mix } from './backing';
 import { BPM_MAX, BPM_MIN } from '../state';
 
@@ -13,15 +14,20 @@ export interface SongLoop {
   b: number;
   name?: string;
   groove?: string;
+  link?: string;
 }
 export interface PracticePatch {
   videoBeats?: Record<string, BeatSettings>;
   mixes?: Record<string, Mix>;
   loops?: Record<string, SongLoop | null>;
   grooves?: Record<string, string | null>;
+  links?: Record<string, string | null>;
 }
 export interface Song {
   extensions?: {
+    // Old clients discard the whole song for non-Groove Scribe URLs in grooves.
+    links?: Record<string, string>;
+    scores?: ScoreRef[];
     audio?: Backing[];
     mainAudio?: string;
     mixes?: Record<string, Mix>;
@@ -52,7 +58,12 @@ export function songId() {
 
 export interface SongCloud {
   forgetDrive?(): void;
+  driveConnected?(uid: string): boolean;
   driveToken?(uid: string): Promise<string>;
+  watchScores?(uid: string, next: (books: Score[], fromCache?: boolean) => void, error: (reason: unknown) => void): () => void;
+  saveScore?(uid: string, score: Score): Promise<void>;
+  changeScore?(uid: string, id: string, patch: { name: string } | { archived: boolean } | { cover: string } |
+    { index: string[]; pages: number; searchVersion: number; cover?: string }): Promise<void>;
   watchOrder(uid: string, next: (ids: string[]) => void, error: (reason: unknown) => void): () => void;
   saveOrder(uid: string, ids: string[]): Promise<void>;
   updatePractice(uid: string, id: string, patch: PracticePatch): Promise<void>;
@@ -91,6 +102,19 @@ export function grooveUrl(input: string): string | null {
     url.hostname = 'www.mikeslessons.com';
     url.pathname = '/groove/';
     return url.href.length <= 32768 ? url.href : null;
+  } catch { return null; }
+}
+
+export function practiceUrl(input: string): string | null {
+  const text = input.trim();
+  if (!text || text.length > 32768 || /[\r\n\t\\]/.test(text)) return null;
+  const absolute = /^https?:\/\/[^/]/i.test(text);
+  // Accept pasted bare domains, but don't turn arbitrary text or other schemes into links.
+  if (!absolute && !/^[^\s/:?#@]+\.[^\s/:?#@]+(?::\d+)?(?:[/?#]|$)/.test(text)) return null;
+  try {
+    const url = new URL(absolute ? text : 'https://' + text);
+    if (!url.hostname || url.username || url.password || url.href.length > 32768) return null;
+    return grooveUrl(url.href) ?? url.href;
   } catch { return null; }
 }
 
@@ -140,17 +164,20 @@ export function parseSong(raw: unknown): Song | null {
       !Number.isInteger(song.primary) || song.primary < 0 || song.primary >= Math.max(1, song.videos.length) ||
       !song.videos.every(v => v && typeof v.id === 'string' && videoId.test(v.id) &&
         categories.includes(v.category) && typeof v.label === 'string' && v.label.length <= 200)) return null;
-  for (const group of [song.loops, song.grooves]) {
+  for (const group of [song.loops, song.grooves, song.extensions?.links]) {
     if (group !== undefined && (!group || typeof group !== 'object' || Array.isArray(group) ||
         !Object.keys(group).every(id => practiceId.test(id)))) return null;
   }
   if (!Object.values(song.grooves ?? {}).every(url => typeof url === 'string' && grooveUrl(url))) return null;
+  if (!Object.values(song.extensions?.links ?? {}).every(url => typeof url === 'string' && practiceUrl(url))) return null;
   if (!Object.values(song.loops ?? {}).every(loop => loop && typeof loop.video === 'string' &&
       (videoId.test(loop.video) || backingId.test(loop.video)) && Number.isFinite(loop.a) && loop.a >= 0 && Number.isFinite(loop.b) &&
       Math.round(loop.b * 10) - Math.round(loop.a * 10) >= 2 &&
       (loop.name === undefined || (typeof loop.name === 'string' && loop.name.length <= 80)) &&
+      (loop.link === undefined || (typeof loop.link === 'string' && practiceUrl(loop.link))) &&
       (loop.groove === undefined || (typeof loop.groove === 'string' && grooveUrl(loop.groove))))) return null;
   const ext = song.extensions;
+  if (ext?.scores !== undefined && !validRefs(ext.scores)) return null;
   if (ext?.audio !== undefined && (!Array.isArray(ext.audio) || !ext.audio.every(validBacking) ||
       new Set(ext.audio.map(item => item.id)).size !== ext.audio.length)) return null;
   if (ext?.mainAudio && !ext.audio?.some(item => item.id === ext.mainAudio)) return null;

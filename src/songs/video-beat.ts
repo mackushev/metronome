@@ -45,16 +45,16 @@ export function bindVideoBeat(transport: ReturnType<typeof bindTransport>) {
     window.clearInterval(timer);
     if (!save || panel.hidden) return;
     tick();
-    if (playing && (mix.enabled || mix.flash)) timer = window.setInterval(tick, 20);
+    if (playing && (pulse.audible(mix) || mix.flash)) timer = window.setInterval(tick, 20);
   }
 
   function enableSound() {
     error.textContent = '';
-    if (!mix.enabled) return;
+    if (!pulse.audible(mix)) return;
     try {
       context ??= new AudioContext();
       if (context.state === 'suspended') void context.resume().catch(() => {
-        if (save && mix.enabled) error.textContent = 'Tap Click again to enable audio.';
+        if (save && pulse.audible(mix)) error.textContent = 'Tap Click again to enable audio.';
       });
     } catch { error.textContent = 'Click audio unavailable in this browser.'; }
   }
@@ -108,13 +108,22 @@ export function bindVideoBeat(transport: ReturnType<typeof bindTransport>) {
     rate(value: number) {
       if (rate === value) return;
       rate = value;
-      reset();
+      sample = undefined;
+      pulse.retime(context);
       run();
     },
     reset, apply,
+    get clickEnabled() { return !!mix?.enabled; },
+    follow(target?: HTMLElement | null) {
+      if (!save) return;
+      pulse.follow(target, mix);
+      enableSound();
+      run();
+    },
     clear() {
       flush();
       save = undefined;
+      pulse.follow();
       playing = false;
       rate = 1;
       window.clearInterval(timer);

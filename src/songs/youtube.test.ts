@@ -1,3 +1,4 @@
+import { bindScorePractice } from '../ui/score-practice';
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -703,4 +704,94 @@ it('aligns to pending step seeks, clamps the anchor and flashes without enabling
   video.player.clear();
   expect(video.saveBeat).toHaveBeenCalledWith({ anchor: 1.1, click: 55, enabled: false, flash: true });
   expect(panel.hidden).toBe(true);
+});
+
+it('shows playback time in scores, previews a seek and releases the timeline on close', async () => {
+  const video = await setup();
+  const panel = bindScorePractice();
+  const slider = document.querySelector<HTMLInputElement>('#score-seek')!;
+  try {
+    video.duration(0);
+    video.state(1);
+    panel.open({ song: mix, track: video.player.score, onPlay: vi.fn() });
+    expect(button('score-timeline').hidden).toBe(true);
+    video.duration(253);
+    video.position(61.5);
+    vi.advanceTimersByTime(250);
+    expect(button('score-timeline').hidden).toBe(false);
+    expect(button('score-elapsed').textContent).toBe('1:01');
+    expect(button('score-duration').textContent).toBe('4:13');
+    expect(slider.valueAsNumber).toBe(61.5);
+    slider.value = '92.5';
+    slider.dispatchEvent(new Event('input'));
+    video.position(62);
+    vi.advanceTimersByTime(250);
+    expect(slider.valueAsNumber).toBe(92.5);
+    expect(button('score-elapsed').textContent).toBe('1:32');
+    expect(video.seekTo).not.toHaveBeenCalled();
+    slider.dispatchEvent(new Event('change'));
+    expect(video.seekTo).toHaveBeenCalledExactlyOnceWith(92.5, true);
+    video.position(94);
+    vi.advanceTimersByTime(250);
+    expect(slider.valueAsNumber).toBe(94);
+    panel.close();
+    video.position(95);
+    vi.advanceTimersByTime(250);
+    expect(slider.valueAsNumber).toBe(94);
+  } finally {
+    panel.close();
+    video.player.clear();
+  }
+});
+
+it('controls the current video and synchronizes a temporary score click without changing saved beats', async () => {
+  const start = vi.fn();
+  const connect = (to: unknown) => to;
+  vi.stubGlobal('AudioContext', class {
+    get currentTime() { return performance.now() / 1000; }
+    close = vi.fn();
+    createGain() { return { connect, gain: { setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() } }; }
+    createOscillator() { return { frequency: { value: 0 }, connect, stop: vi.fn(), start }; }
+  });
+  const video = await setup();
+  const panel = bindScorePractice();
+  const tempo = document.getElementById('score-tempo')!;
+  try {
+    panel.open({ song: mix, track: video.player.score, onPlay: vi.fn() });
+    click('score-play');
+    expect(video.playVideo).toHaveBeenCalledOnce();
+    video.state(1);
+    expect(button('score-play').getAttribute('aria-label')).toBe('Pause track');
+    expect(start).not.toHaveBeenCalled();
+    click('score-click');
+    expect(start).toHaveBeenCalledOnce();
+    expect(button('score-beat').classList.contains('lit')).toBe(true);
+    click('score-down');
+    expect(video.setPlaybackRate).toHaveBeenLastCalledWith(0.95);
+    video.confirm(0.95);
+    expect(tempo.textContent).toBe('95%');
+    expect(video.slider.value).toBe('95');
+    click('score-play');
+    expect(video.pauseVideo).toHaveBeenCalledOnce();
+    video.state(2);
+    expect(button('score-beat').classList.contains('lit')).toBe(false);
+    expect(tempo.textContent).toBe('95%');
+    click('score-click');
+    expect(start).toHaveBeenCalledTimes(2);
+    click('score-down');
+    expect(tempo.textContent).toBe('90%');
+    click('score-play');
+    expect(video.setPlaybackRate).toHaveBeenLastCalledWith(0.9);
+    video.state(1);
+    expect(button('score-click').getAttribute('aria-pressed')).toBe('true');
+    panel.close();
+    expect(button('score-practice').hidden).toBe(true);
+    expect(video.saveBeat).not.toHaveBeenCalled();
+    expect(video.pauseVideo).toHaveBeenCalledOnce();
+  } finally {
+    panel.close();
+    video.player.clear();
+    vi.unstubAllGlobals();
+  }
+  expect(vi.getTimerCount()).toBe(0);
 });

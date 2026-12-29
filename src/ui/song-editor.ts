@@ -1,9 +1,11 @@
+import type { bindScores } from './scores';
 import { bindBackingEditor } from './backing-editor';
 import { categories, parseSong, playlistId, videoUrl, youtubeId, type Song, type Video } from '../songs/model';
 import { fetchVideoDetails, suggestedTempo, videoDetails } from '../songs/metadata';
 import type { Credentials } from '../songs/youtube-api';
 
 export function bindSongEditor(actions: {
+  scores?: ReturnType<typeof bindScores>;
   playlist?(url: string, useVideo?: () => void): void;
   credentials?(): Credentials | undefined;
   save(song: Song): void;
@@ -27,6 +29,8 @@ export function bindSongEditor(actions: {
   const details = new WeakMap<Element, ReturnType<typeof videoDetails>>();
   const edited = new Set<EventTarget>();
   let existing = false;
+  let hadScores = false;
+  document.getElementById('score-link')!.onclick = () => actions.scores?.pick(title.value, artist.value);
   let dirty = false;
   let saveRequested = false;
   const audio = bindBackingEditor(markDirty, finishLookup);
@@ -184,6 +188,8 @@ export function bindSongEditor(actions: {
     song?.videos.forEach((v, i) => addVideo(v, i === song.primary));
     if (!videos.childElementCount) addVideo();
     audio.reset(song, owner);
+    hadScores = !!song?.extensions?.scores?.length;
+    actions.scores?.edit(song?.extensions?.scores, markDirty);
     status.textContent = '';
     remove.hidden = !song;
     dirty = false;
@@ -232,7 +238,9 @@ export function bindSongEditor(actions: {
         label: row.querySelector<HTMLInputElement>('.video-label')!.value.trim(),
       });
     }
+    const refs = actions.scores?.refs;
     const song = parseSong({
+      ...(refs && (refs.length || hadScores) ? { extensions: { scores: refs } } : {}),
       title: title.value.trim(), artist: artist.value.trim(), notes: notes.value.trim(),
       bpm: bpm.valueAsNumber, beats: beats.valueAsNumber, unit: Number(unit.value), videos: links, primary,
     });
@@ -245,6 +253,7 @@ export function bindSongEditor(actions: {
       form.hidden = true;
       form.reset();
       audio.reset();
+      actions.scores?.edit();
       resetVideos();
       dirty = false;
     },

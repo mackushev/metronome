@@ -71,6 +71,10 @@ beforeAll(async () => {
     watch: () => () => {}, login: vi.fn(), logout: vi.fn(), save: vi.fn(), remove: vi.fn(),
     songs: {
       checkAccess,
+      watchScores(_uid, next) {
+        next([{ id: 'my-exercises-pdf', name: 'Daily exercises', pages: 2, index: ['Warm up', 'Study'] }]);
+        return () => {};
+      },
       saveOrder,
       watchOrder(_uid, next, error) {
         orderSnapshot = next;
@@ -132,7 +136,7 @@ it('navigates from guest to Studio, creates a song with two lessons, rehearses a
       { id: 'example0002', label: 'Part 2', category: 'Lesson' },
     ],
   }));
-  expect(el('song-list').querySelector('b')).toBeNull();
+  expect(el('song-index').hidden).toBe(true);
   click('open-songs');
   await Promise.resolve();
   expect(el('song-back').hidden).toBe(false);
@@ -186,6 +190,7 @@ it('navigates from guest to Studio, creates a song with two lessons, rehearses a
   expect(el('song-list').querySelector('button')).toBeNull();
   field('song-search').value = 'ARTIST';
   field('song-search').dispatchEvent(new Event('input'));
+  expect(el('song-list').querySelector('b')).toBeNull();
   el('song-list').querySelector('button')!.click();
   expect(getSettings().bpm).toBe(98);
   expect(el('song-metronome').title).toContain('130 BPM');
@@ -223,9 +228,9 @@ it('navigates from guest to Studio, creates a song with two lessons, rehearses a
   expect(versions().map(v => v.textContent)).toEqual(['Original', 'Drumless', 'Lesson']);
   snapshot(new Map(songs), false);
   click('open-studio');
-  expect(el('song-index').hidden).toBe(false);
-  expect(el('song-back').hidden).toBe(true);
-  expect(el('library-body').classList.contains('is-studio')).toBe(true);
+  expect(el('song-index').hidden).toBe(true);
+  expect(el('song-back').hidden).toBe(false);
+  expect(el('song-editor').hidden).toBe(false);
   videos()[1].querySelector('button')!.click();
   expect(videos()[0].querySelector('input:checked')).not.toBeNull();
   videos()[0].querySelector('button')!.click();
@@ -273,7 +278,7 @@ it('keeps direct Studio navigation read-only on a phone', () => {
   };
   snapshot(new Map([['mobile', song]]), false);
   el('song-list').querySelector('button')!.click();
-  expect(el('library-body').classList.contains('is-studio')).toBe(false);
+  expect(el('song-editor').hidden).toBe(true);
   expect(el('song-index').hidden).toBe(true);
   expect(el('song-back').hidden).toBe(false);
   expect(el('song-media').hidden).toBe(false);
@@ -319,7 +324,7 @@ it('recovers after a rules change and cancels pending retries on sign-out', asyn
   }
 });
 
-it('syncs practice changes without resetting playback and opens a song or loop groove separately', async () => {
+it('syncs mixed song and loop links and opens Songsterr without resetting playback', async () => {
   click('mode-metronome');
   account({ uid: 'user', label: 'User', photo: null });
   click('mode-songs');
@@ -361,6 +366,7 @@ it('syncs practice changes without resetting playback and opens a song or loop g
   sync();
   const url = 'https://gscribe.com/share/AbCd0123xYZ9876Test';
   const direct = 'https://www.mikeslessons.com/groove/?Title=Practice&Tempo=90';
+  const tab = 'https://www.songsterr.com/a/wsa/nirvana-smells-like-teen-spirit-drum-tab-s269';
   const loopLink = () => el('loop-groove') as HTMLButtonElement;
   const editLoop = () => click('loop-edit');
   editLoop();
@@ -383,19 +389,36 @@ it('syncs practice changes without resetting playback and opens a song or loop g
   expect(updatePractice).toHaveBeenLastCalledWith(user, id, { loops: { [key]: { ...named, groove: url } } });
   song.loops = { [key]: { ...named, groove: url } };
   sync();
-  click('groove-add');
-  expect(el('loop-name-field').hidden).toBe(true);
-  field('groove-links').value = 'https://other.example/groove/';
+  editLoop();
+  expect(field('groove-links').value).toBe(url);
+  field('groove-links').value = [url, tab].join('\n');
   click('groove-save');
   expect(dialog.open).toBe(true);
-  field('groove-links').value = [url, url, direct].join('\n');
+  field('groove-links').value = tab;
+  field('groove-links').dispatchEvent(new Event('input'));
+  click('groove-save');
+  expect(updatePractice).toHaveBeenLastCalledWith(user, id, { loops: { [key]: { ...named, link: tab } } });
+  song.loops = { [key]: { ...named, link: tab } };
+  sync();
+  expect(loopLink().textContent).toBe('Link ↗');
+  click('groove-add');
+  expect(el('loop-name-field').hidden).toBe(true);
+  field('groove-links').value = 'javascript:alert(1)';
+  click('groove-save');
+  expect(dialog.open).toBe(true);
+  field('groove-links').value = [url, url, tab, direct, tab].join('\n');
   field('groove-links').dispatchEvent(new Event('input'));
   click('groove-save');
   const added = updatePractice.mock.calls.at(-1)![2].grooves!;
   expect(Object.values(added)).toEqual([url, direct]);
+  const links = updatePractice.mock.calls.at(-1)![2].links!;
+  expect(Object.values(links)).toEqual([tab]);
   song.grooves = added as Record<string, string>;
+  song.extensions = { links: links as Record<string, string> };
   sync();
   expect(el('groove-list').textContent).toContain('Practice · 90 BPM');
+  expect(el('groove-list').textContent).toContain('songsterr.com · Nirvana Smells Like Teen Spirit Drum Tab');
+  expect(el('groove-list').childElementCount).toBe(3);
   expect(el('loop-trim').hidden).toBe(false);
   expect(playerEvents).toHaveLength(count);
   const popup = { opener: window, location: { replace: vi.fn() } };
@@ -404,9 +427,15 @@ it('syncs practice changes without resetting playback and opens a song or loop g
   loopLink().click();
   expect(pause).toHaveBeenCalledOnce();
   expect(popup.opener).toBeNull();
-  expect(popup.location.replace).toHaveBeenCalledWith(url);
+  expect(popup.location.replace).toHaveBeenCalledWith(tab);
   el('groove-list').querySelector('button')!.click();
   expect(el('groove-fallback').hidden).toBe(false);
+  expect(el('groove-fallback').getAttribute('href')).toBe(url);
+  const tabRow = el('groove-list').children[1];
+  tabRow.querySelector('button')!.click();
+  expect(el('groove-fallback').getAttribute('href')).toBe(tab);
+  tabRow.querySelectorAll('button')[1].click();
+  expect(updatePractice).toHaveBeenLastCalledWith(user, id, { links: { [Object.keys(links)[0]]: null } });
   expect(el('loop-trim').hidden).toBe(false);
   open.mockRestore();
   editLoop();
@@ -459,7 +488,7 @@ it('keeps browser loops until the song write succeeds and deduplicates previousl
   }
 });
 
-it('reorders songs by dragging and keyboard, preserving filtered slots, focus and Studio drafts', async () => {
+it('reorders songs by dragging and keyboard, preserving filtered slots and focus', async () => {
   click('mode-metronome');
   account({ uid: 'user', label: 'User', photo: null });
   click('mode-songs');
@@ -507,12 +536,10 @@ it('reorders songs by dragging and keyboard, preserving filtered slots, focus an
   snapshot(added, false);
   expect(ids()).toEqual(['c', 'a', 'new']);
   click('open-studio');
-  list.querySelector('button')!.click();
-  field('song-title').value = 'Unsaved changes';
-  field('song-title').dispatchEvent(new Event('input', { bubbles: true }));
+  expect(el('song-index').hidden).toBe(false);
+  expect(el('song-editor').hidden).toBe(true);
   move(0, 'End');
   expect(ids()).toEqual(['a', 'new', 'c']);
-  expect(field('song-title').value).toBe('Unsaved changes');
   await Promise.resolve();
   orderError({ code: 'permission-denied' });
   move(2, 'Home');
@@ -520,8 +547,10 @@ it('reorders songs by dragging and keyboard, preserving filtered slots, focus an
   expect(ids()).toEqual(['c', 'a', 'new']);
   const stale = orderSnapshot;
   account({ uid: 'another', label: 'Another', photo: null });
+  expect(el('song-editor-heading').textContent).toBe('Add your first song');
   snapshot(added, false);
   stale(['c', 'a', 'new']);
+  click('song-back');
   expect(ids()).toEqual(['new', 'a', 'c']);
   expect(el('song-order-status').textContent).toBe('');
   account(null);
@@ -714,4 +743,82 @@ it('syncs beat settings by YouTube version without reloading the current player'
   expect(panel.querySelector('.track-flash')!.getAttribute('aria-pressed')).toBe('false');
   click('song-back');
   account(null);
+});
+
+it('opens standalone sheet music on a phone without loading songs, then clears the shelf on sign-out', () => {
+  click('mode-metronome');
+  desktop.matches = false;
+  account({ uid: 'user', label: 'User', photo: null });
+  click('mode-songs');
+  const before = attempts;
+  click('mode-scores');
+  expect(el('mode-scores').classList.contains('selected')).toBe(true);
+  expect(el('mode-songs').classList.contains('selected')).toBe(false);
+  expect(el('score-upload').hidden).toBe(false);
+  expect(el('score-management').hidden).toBe(false);
+  expect(location.pathname).toBe('/scores');
+  expect(el('score-screen').hidden).toBe(false);
+  expect(el('score-screen').textContent).toContain('Daily exercises');
+  expect(el('library-body').hidden).toBe(true);
+  expect(el('open-studio').hidden).toBe(true);
+  expect(attempts).toBe(before);
+  account(null);
+  expect(el('score-screen').hidden).toBe(true);
+  expect(el('library-login').hidden).toBe(false);
+  expect(el('score-screen').textContent).not.toContain('Daily exercises');
+  click('mode-songs');
+  expect(location.pathname).toBe('/songs');
+  desktop.matches = true;
+});
+
+it('opens a separate Studio editor and returns to the filtered list after save or cancel', async () => {
+  click('mode-metronome');
+  account({ uid: 'user', label: 'User', photo: null });
+  click('mode-songs');
+  const song: Song = {
+    title: 'Practice', artist: 'Band', bpm: 90, notes: '', beats: 4, unit: 4, primary: 0, videos: [],
+  };
+  snapshot(new Map([['edit', song]]), false);
+  click('open-studio');
+  expect(el('song-back').hidden).toBe(true);
+  expect(el('song-index').hidden).toBe(false);
+  expect(el('song-editor').hidden).toBe(true);
+  field('song-search').value = 'Band';
+  field('song-search').dispatchEvent(new Event('input'));
+  const list = el('song-list');
+  list.scrollTop = 90;
+  document.documentElement.scrollTop = 160;
+  list.querySelector('button')!.click();
+  expect(document.documentElement.scrollTop).toBe(0);
+  expect(el('song-index').hidden).toBe(true);
+  expect(el('song-editor').hidden).toBe(false);
+  expect(el('song-back').hidden).toBe(false);
+  field('song-title').value = 'New title';
+  field('song-title').dispatchEvent(new Event('input', { bubbles: true }));
+  const discard = vi.spyOn(window, 'confirm').mockReturnValueOnce(false);
+  click('song-back');
+  expect(discard).toHaveBeenCalledOnce();
+  discard.mockRestore();
+  expect(field('song-title').value).toBe('New title');
+  click('song-save');
+  expect(field('song-back').disabled).toBe(true);
+  await vi.waitFor(() => expect(el('editor-status').textContent).toBe('Saved'));
+  expect(el('song-index').hidden).toBe(true);
+  list.scrollTop = 0;
+  click('song-back');
+  expect(el('song-editor').hidden).toBe(true);
+  expect(el('song-index').hidden).toBe(false);
+  expect(field('song-search').value).toBe('Band');
+  expect(document.activeElement?.textContent).toContain('New title');
+  expect(list.scrollTop).toBe(90);
+  expect(document.documentElement.scrollTop).toBe(160);
+  click('song-new');
+  expect(el('song-index').hidden).toBe(true);
+  expect(el('song-editor').hidden).toBe(false);
+  click('song-cancel');
+  expect(el('song-index').hidden).toBe(false);
+  expect(el('song-editor').hidden).toBe(true);
+  expect(field('song-search').value).toBe('Band');
+  account(null);
+  songs.delete('edit');
 });

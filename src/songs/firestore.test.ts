@@ -1,3 +1,4 @@
+import type { Score } from './scores';
 import { initialMix } from './backing';
 import { randomUUID } from 'node:crypto';
 import { deleteApp, initializeApp } from 'firebase/app';
@@ -23,8 +24,19 @@ it.skipIf(!process.env.METRONOME_EMULATOR_PORT)('syncs private songs through the
   const stop = phone.watch(uid, songs => { copy = songs; }, error);
   let order: string[] | undefined;
   const stopOrder = phone.watchOrder(uid, ids => { order = ids; }, error);
+  let books: Score[] = [];
+  const stopBooks = phone.watchScores!(uid, data => { books = data; }, error);
   const denied = { code: 'permission-denied' };
   try {
+    const book = { id: 'test-sheet-music', name: 'Exercises', pages: 2, index: ['Warm up', 'Study'] };
+    await desktop.saveScore!(uid, book);
+    await vi.waitFor(() => expect(books).toEqual([book]));
+    await desktop.changeScore!(uid, book.id, { archived: true });
+    await vi.waitFor(() => expect(books[0]?.archived).toBe(true));
+    for (const db of databases.slice(2)) {
+      await expect(getDocs(collection(db, 'users', uid, 'private', 'sheetMusic', 'files'))).rejects.toMatchObject(denied);
+      await expect(songCloud(db).saveScore!(uid, book)).rejects.toMatchObject(denied);
+    }
     await desktop.save(uid, id, song);
     await vi.waitFor(() => expect(copy.get(id)).toEqual(song));
     const updated: Song = { ...song, primary: 1, videos: [
@@ -69,25 +81,28 @@ it.skipIf(!process.env.METRONOME_EMULATOR_PORT)('syncs private songs through the
     await setDoc(doc(databases[0], 'users', uid, 'songs', id), { extensions }, { merge: true });
     const first = newPracticeId(), second = newPracticeId(), link = newPracticeId();
     const loop = { video: updated.videos[1].id, a: 10, b: 12, groove };
-    const other = { video: updated.videos[0].id, a: 0, b: 5 };
+    const tab = 'https://www.songsterr.com/a/wsa/nirvana-smells-like-teen-spirit-drum-tab-s269';
+    const tabId = newPracticeId();
+    const other = { video: updated.videos[0].id, a: 0, b: 5, link: tab };
     await Promise.all([
       desktop.updatePractice(uid, id, { loops: { [first]: loop }, grooves: { [link]: groove } }),
-      phone.updatePractice(uid, id, { loops: { [second]: other } }),
+      phone.updatePractice(uid, id, { loops: { [second]: other }, links: { [tabId]: tab } }),
     ]);
     await desktop.save(uid, id, { ...updated, title: 'Renamed' });
     await desktop.importSongs(uid, [{ id, existing: true, song: imported }]);
     await vi.waitFor(() => expect(copy.get(id)).toMatchObject({
       title: 'Renamed', loops: { [first]: loop, [second]: other }, grooves: { [link]: groove },
-      videos: imported.videos, extensions,
+      videos: imported.videos, extensions: { ...extensions, links: { [tabId]: tab } },
     }));
     for (const db of databases.slice(2)) {
       await expect(songCloud(db).updatePractice(uid, id, { loops: { [first]: null } })).rejects.toMatchObject(denied);
     }
-    await phone.updatePractice(uid, id, { loops: { [first]: null }, grooves: { [link]: null } });
+    await phone.updatePractice(uid, id, { loops: { [first]: null }, grooves: { [link]: null }, links: { [tabId]: null } });
     await vi.waitFor(() => expect(copy.get(id)?.loops).toEqual({ [second]: other }));
     expect(copy.get(id)?.grooves).toEqual({});
+    expect(copy.get(id)?.extensions?.links).toEqual({});
     const audio = { id: 'audio-' + 'a'.repeat(32), driveId: 'drive-file-001', label: 'Backing' };
-    const source = { audio: [audio], mainAudio: audio.id };
+    const source = { audio: [audio], mainAudio: audio.id, scores: [{ id: book.id, page: 2 }] };
     await desktop.save(uid, id, { ...updated, extensions: source });
     const mix = { ...initialMix(song), speed: 75, bpm: 105.25, anchor: 2.45 };
     const videoBeats = { example0001: { anchor: 2.45, click: 40, enabled: true, flash: false } };
@@ -112,6 +127,7 @@ it.skipIf(!process.env.METRONOME_EMULATOR_PORT)('syncs private songs through the
   } finally {
     stop();
     stopOrder();
+    stopBooks();
     await Promise.all(apps.map(app => deleteApp(app)));
   }
 }, 20000);

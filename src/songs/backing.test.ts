@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, afterEach } from 'vitest';
 import { initialMix, beatAt, beatTime, barBeat, validMix } from './backing';
 import { parseSong, newPracticeId, type SongCloud } from './model';
-import { prepareAudioUpload, downloadAudio } from './drive';
+import { authorizeDrive, prepareDriveUpload, downloadAudio, downloadPdf } from './drive';
 
 const track = { id: 'audio-' + 'a'.repeat(32), driveId: 'drive-file-demo1', label: 'Song' };
 const mix = { ...initialMix({ bpm: 112.25, beats: 4, unit: 4 }), anchor: 29.8 };
@@ -50,6 +50,19 @@ describe('private Drive audio', () => {
   const session = () => new Response(null, { headers: { Location: location } });
   const privateFolder = () => Response.json({ files: [{ id: folderId, shared: false }] });
 
+  it('keeps PDFs in the same private folder as audio and downloads the PDF by ID', async () => {
+    const pdf = new Blob(['sample'], { type: 'application/pdf' });
+    const request = vi.fn().mockResolvedValueOnce(privateFolder()).mockResolvedValueOnce(session())
+      .mockResolvedValueOnce(Response.json({ id: 'pdf-file-001' })).mockResolvedValueOnce(new Response(pdf));
+    vi.stubGlobal('fetch', request);
+    const upload = await prepareDriveUpload(cloud, 'account', signal);
+    const id = await upload(pdf, 'Etudes.PDF');
+    expect(JSON.parse(request.mock.calls[1][1].body)).toMatchObject({ mimeType: 'application/pdf', parents: [folderId] });
+    expect(request.mock.calls[2][1].headers.get('Content-Type')).toBe('application/pdf');
+    expect(await (await downloadPdf('account', id, cloud, signal)).text()).toBe('sample');
+    expect(request.mock.calls[3][0].pathname).toBe('/drive/v3/files/pdf-file-001');
+  });
+
   it('creates one private folder for a batch and never uploads to the root', async () => {
     const request = vi.fn()
       .mockResolvedValueOnce(Response.json({ files: [{ id: 'shared-folder-id', shared: true }] }))
@@ -57,7 +70,7 @@ describe('private Drive audio', () => {
       .mockResolvedValueOnce(session()).mockResolvedValueOnce(Response.json({ id: track.driveId }))
       .mockResolvedValueOnce(session()).mockResolvedValueOnce(Response.json({ id: 'second-file-id' }));
     vi.stubGlobal('fetch', request);
-    const upload = await prepareAudioUpload(cloud, 'account', signal);
+    const upload = await prepareDriveUpload(cloud, 'account', signal);
     expect(await upload(blob, 'Song.mp3')).toBe(track.driveId);
     expect(await upload(blob, 'Second.wav')).toBe('second-file-id');
     expect(request).toHaveBeenCalledTimes(6);
@@ -83,7 +96,7 @@ describe('private Drive audio', () => {
       .mockResolvedValueOnce(session()).mockResolvedValueOnce(Response.json({ id: track.driveId }))
       .mockResolvedValueOnce(new Response(blob));
     vi.stubGlobal('fetch', request);
-    const upload = await prepareAudioUpload(cloud, 'account', signal);
+    const upload = await prepareDriveUpload(cloud, 'account', signal);
     expect(await upload(blob, 'Song.mp3')).toBe(track.driveId);
     expect(request.mock.calls[1][0].searchParams.get('pageToken')).toBe('next');
     expect(JSON.parse(request.mock.calls[2][1].body).parents).toEqual([folderId]);
@@ -96,7 +109,7 @@ describe('private Drive audio', () => {
     const request = vi.fn().mockResolvedValueOnce(Response.json({ files: [] }))
       .mockResolvedValueOnce(Response.json({ id: '../invalid' }));
     vi.stubGlobal('fetch', request);
-    const upload = await prepareAudioUpload(cloud, 'account', signal);
+    const upload = await prepareDriveUpload(cloud, 'account', signal);
     await expect(upload(blob, 'Song.mp3')).rejects.toThrow('Missing Drive folder ID');
     expect(request).toHaveBeenCalledTimes(2);
   });
@@ -106,10 +119,30 @@ describe('private Drive audio', () => {
       .mockResolvedValueOnce(new Response(null, { headers: { Location: 'https://example.org/' } }))
       .mockResolvedValueOnce(new Response(null, { status: 401 }));
     vi.stubGlobal('fetch', request);
-    const upload = await prepareAudioUpload(cloud, 'account', signal);
+    const upload = await prepareDriveUpload(cloud, 'account', signal);
     await expect(upload(blob, 'Song.mp3')).rejects.toThrow('Invalid Drive');
     expect(request).toHaveBeenCalledTimes(2);
     await expect(downloadAudio('account', track, cloud, signal)).rejects.toThrow('Drive access denied');
     expect(cloud.forgetDrive).toHaveBeenCalledOnce();
   });
+});
+
+it('reports the Drive auth failure without forwarding OAuth details', async () => {
+  const cloud = { driveToken: vi.fn() } as unknown as SongCloud;
+  for (const code of ['auth/user-mismatch', 'auth/popup-closed-by-user', 'auth/popup-blocked', 'auth/network-request-failed']) {
+    vi.mocked(cloud.driveToken!).mockRejectedValueOnce({ code, message: 'private credentials' });
+    const error = await authorizeDrive(cloud, 'account').catch(e => e);
+    expect(error.message).toContain(code);
+    expect(error.message).not.toContain('private credentials');
+  }
+  vi.mocked(cloud.driveToken!).mockRejectedValueOnce({ code: 'auth/secret?token=private' });
+  await expect(authorizeDrive(cloud, 'account')).rejects.toThrow('Google Drive could not connect. Retry sign-in.');
+});
+
+it('distinguishes a disabled Drive API from Google sign-in failure', async () => {
+  const cloud = { driveToken: vi.fn(async () => 'test-only'), forgetDrive: vi.fn() } as unknown as SongCloud;
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({
+    error: { errors: [{ reason: 'accessNotConfigured' }] },
+  }, { status: 403 })));
+  await expect(downloadPdf('account', 'pdf-example-123', cloud, signal)).rejects.toThrow('Drive API is disabled');
 });

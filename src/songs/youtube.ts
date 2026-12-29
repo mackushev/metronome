@@ -79,6 +79,8 @@ export function bindPlayer(onPlay: () => void, actions: LoopActions) {
   const message = document.getElementById('nav-message')!;
   let rateTimer: number;
   let requested: number | undefined;
+  let scoreListener: (() => void) | undefined;
+  let loadAudio: HTMLButtonElement | undefined;
 
   function displaySpeed(percent: number) {
     layout.colorSpeed(percent);
@@ -97,6 +99,7 @@ export function bindPlayer(onPlay: () => void, actions: LoopActions) {
     generation++;
     window.clearTimeout(timeout);
     ready = false;
+    loadAudio = undefined;
     download?.abort();
     download = undefined;
     videoBeat.clear();
@@ -113,6 +116,7 @@ export function bindPlayer(onPlay: () => void, actions: LoopActions) {
     note.textContent = '';
     speed.disabled = true;
     transport.attach();
+    scoreListener?.();
   }
 
   function syncSpeed(settled = false) {
@@ -130,6 +134,7 @@ export function bindPlayer(onPlay: () => void, actions: LoopActions) {
       ? `YouTube couldn't set ${requested}%. Playing at ${actual}%.`
       : speed.disabled ? 'Speed control is unavailable for this video.' : '';
     requested = undefined;
+    scoreListener?.();
   }
 
   function setSpeed(percent: number) {
@@ -141,6 +146,7 @@ export function bindPlayer(onPlay: () => void, actions: LoopActions) {
     }
     requested = percent;
     displaySpeed(percent);
+    scoreListener?.();
     note.textContent = '';
     window.clearTimeout(rateTimer);
     // YouTube may round to the current speed without emitting a change event.
@@ -164,6 +170,7 @@ export function bindPlayer(onPlay: () => void, actions: LoopActions) {
     screen.textContent = 'Opening audio…';
     function load(blob: Blob) {
       if (current !== generation) return;
+      loadAudio = undefined;
       audio = mountBacking(screen, track, blob, pendingMix ?? mix, {
         toggle: transport.toggle, seek: transport.seek, loop: transport.loop, save,
         ready() {
@@ -175,6 +182,7 @@ export function bindPlayer(onPlay: () => void, actions: LoopActions) {
         state(code) {
           if (current !== generation) return;
           transport.state(code);
+          scoreListener?.();
           if (code === 1) onPlay();
         },
         error(message) {
@@ -199,8 +207,11 @@ export function bindPlayer(onPlay: () => void, actions: LoopActions) {
     button.textContent = 'Load from Google Drive';
     info.textContent = 'Download once to play offline in this browser.';
     screen.replaceChildren(button, info);
+    loadAudio = button;
+    scoreListener?.();
     button.onclick = async () => {
       button.disabled = true;
+      scoreListener?.();
       info.textContent = 'Loading audio…';
       try {
         load(await downloadAudio(uid, track, cloud, controller.signal));
@@ -208,6 +219,7 @@ export function bindPlayer(onPlay: () => void, actions: LoopActions) {
         if (current !== generation) return;
         info.textContent = reason instanceof AudioError ? reason.message : 'Could not load audio. Try again.';
         button.disabled = false;
+        scoreListener?.();
       }
     };
   }
@@ -260,6 +272,7 @@ export function bindPlayer(onPlay: () => void, actions: LoopActions) {
             if (data === 1) syncSpeed();
             videoBeat.state(data === 1);
             transport.state(data);
+            scoreListener?.();
             if (data === 1) onPlay();
           },
           onError({ data }) {
@@ -271,6 +284,24 @@ export function bindPlayer(onPlay: () => void, actions: LoopActions) {
   }
   return {
     show, showBacking, clear, revealVersion: layout.revealVersion,
+    score: {
+      position: transport.position, duration: transport.duration, seek: transport.seek,
+      listen(listener?: () => void) { scoreListener = listener; },
+      get ready() { return ready; },
+      get playing() { return transport.playing; },
+      get percent() { return speed.valueAsNumber; },
+      get min() { return Number(speed.min); },
+      get max() { return Number(speed.max); },
+      get fixed() { return speed.disabled; },
+      get clickEnabled() { return audio?.clickEnabled ?? videoBeat.clickEnabled; },
+      get download() { return loadAudio; },
+      toggle: transport.toggle,
+      setSpeed,
+      follow(target?: HTMLElement | null) {
+        if (audio) audio.follow(target);
+        else videoBeat.follow(target);
+      },
+    },
     applyMix(value: Mix) {
       if (audio) { audio.applyMix(value); syncSpeed(); }
       else if (download) pendingMix = value;

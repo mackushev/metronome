@@ -1,10 +1,32 @@
 import { describe, expect, it } from 'vitest';
-import { grooveUrl, newPracticeId, parseSong, youtubeId, type Song } from './model';
+import { grooveUrl, newPracticeId, practiceUrl, parseSong, youtubeId, type Song } from './model';
 
 const song: Song = { title: 'Test', artist: '', notes: '', bpm: 99, beats: 7, unit: 8, videos: [], primary: 0 };
 const id = 'aB-cD_12345';
 
 describe('song cards', () => {
+  it('accepts web resources on songs and loops without losing URL parameters or fragments', () => {
+    const key = newPracticeId();
+    const tab = 'https://www.songsterr.com/a/wsa/nirvana-smells-like-teen-spirit-drum-tab-s269';
+    const lesson = 'https://example.org/part?src=https%3A%2F%2Fexample.com&n=2#chorus';
+    expect(practiceUrl(tab)).toBe(tab);
+    expect(practiceUrl(' www.songsterr.com/a/wsa/nirvana-smells-like-teen-spirit-drum-tab-s269 ')).toBe(tab);
+    expect(practiceUrl('http://example.org:8080/a#B')).toBe('http://example.org:8080/a#B');
+    expect(practiceUrl(lesson)).toBe(lesson);
+    expect(practiceUrl('www.gscribe.com/share/Test12/?utm_source=test')).toBe('https://gscribe.com/share/Test12');
+    const card = { ...song, extensions: { links: { [key]: tab } },
+      loops: { [key]: { video: id, a: 2, b: 5, link: lesson } } };
+    expect(parseSong(card)).toEqual(card);
+    expect(parseSong({ ...song, extensions: { links: { 'key.with.dots': tab } } })).toBeNull();
+    for (const bad of ['', '/relative', 'not a link', 'mailto:a@b.com', 'javascript:alert(1)',
+      'data:text/html,test', 'blob:https://example.org/a', 'ftp://example.org', 'https://user:pw@example.org',
+      'https://', 'https://example.org/\nother', 'https://example.org/' + 'a'.repeat(32768)]) {
+      expect(practiceUrl(bad)).toBeNull();
+      expect(parseSong({ ...song, extensions: { links: { [key]: bad } } })).toBeNull();
+      expect(parseSong({ ...song, loops: { [key]: { video: id, a: 2, b: 5, link: bad } } })).toBeNull();
+    }
+  });
+
   it('accepts short Groove Scribe shares on songs and loops and preserves the case of the ID', () => {
     const key = newPracticeId();
     const url = 'https://gscribe.com/share/AbCd0123xYZ9876Test';

@@ -1,11 +1,12 @@
+import { validScore, type Score } from '../songs/scores';
 import { backingId, validBeatSettings, validMix } from '../songs/backing';
-import { initializeApp, type FirebaseOptions } from 'firebase/app';
+import { FirebaseError, initializeApp, type FirebaseOptions } from 'firebase/app';
 import { getAuth, GoogleAuthProvider, onAuthStateChanged, reauthenticateWithPopup, signInWithPopup, signOut } from 'firebase/auth';
 import {
   collection, deleteDoc, doc, getCountFromServer, initializeFirestore, limit, query, onSnapshot, persistentLocalCache,
   persistentMultipleTabManager, runTransaction, setDoc, updateDoc, deleteField, writeBatch, type Firestore,
 } from 'firebase/firestore';
-import { parseSong, practiceId, videoId, type Song, type SongCloud } from '../songs/model';
+import { parseSong, practiceId, practiceUrl, videoId, type Song, type SongCloud } from '../songs/model';
 import type { PracticeCloud } from './log';
 import { parseRecord, type PracticeRecord } from './sessions';
 
@@ -22,16 +23,23 @@ export function createCloud(config: FirebaseOptions): PracticeCloud {
   // Ask for per-file access only on an explicit upload or download gesture.
   // Never persist the Google access token or send it to the metadata Worker.
   let grant: { uid: string; token: string; until: number } | undefined;
+  function driveAccess(uid: string) {
+    return auth.currentUser?.uid === uid && grant?.uid === uid && Date.now() < grant.until ? grant.token : undefined;
+  }
+  library.driveConnected = uid => !!driveAccess(uid);
   library.driveToken = async uid => {
     const user = auth.currentUser;
-    if (!user || user.uid !== uid) throw new Error('Account changed');
-    if (grant?.uid === uid && Date.now() < grant.until) return grant.token;
+    if (!user || user.uid !== uid) throw new FirebaseError('auth/user-mismatch', 'Account changed');
+    const cached = driveAccess(uid);
+    if (cached) return cached;
     const drive = new GoogleAuthProvider();
     drive.addScope('https://www.googleapis.com/auth/drive.file');
-    if (user.email) drive.setCustomParameters({ login_hint: user.email });
+    // Use the same explicit account chooser as sign-in, even with multiple Google sessions.
+    drive.setCustomParameters({ prompt: 'select_account' });
     const result = await reauthenticateWithPopup(user, drive);
     const token = GoogleAuthProvider.credentialFromResult(result)?.accessToken;
-    if (!token || auth.currentUser?.uid !== uid || result.user.uid !== uid) throw new Error('Drive sign-in failed');
+    if (auth.currentUser?.uid !== uid || result.user.uid !== uid) throw new FirebaseError('auth/user-mismatch', 'Account changed');
+    if (!token) throw new FirebaseError('auth/missing-access-token', 'Missing Drive access token');
     grant = { uid, token, until: Date.now() + 45 * 60 * 1000 };
     return token;
   };
@@ -105,8 +113,17 @@ export function createCloud(config: FirebaseOptions): PracticeCloud {
 
 export function songCloud(db: Firestore): SongCloud {
   const songs = (uid: string) => collection(db, 'users', uid, 'songs');
+  const scores = (uid: string) => collection(db, 'users', uid, 'private', 'sheetMusic', 'files');
   const order = (uid: string) => doc(db, 'users', uid, 'settings', 'songOrder');
   return {
+    watchScores(uid, next, error) {
+      return onSnapshot(scores(uid), { includeMetadataChanges: true }, snapshot => {
+        const books = snapshot.docs.map(record => ({ ...record.data(), id: record.id } as Score));
+        next(books.filter(validScore), snapshot.metadata.fromCache);
+      }, error);
+    },
+    saveScore: (uid, score) => setDoc(doc(scores(uid), score.id), score),
+    changeScore: (uid, id, patch) => updateDoc(doc(scores(uid), id), patch),
     watchOrder(uid, next, error) {
       return onSnapshot(order(uid), snapshot => {
         const ids = snapshot.data()?.ids;
@@ -157,6 +174,10 @@ export function songCloud(db: Firestore): SongCloud {
           if (!practiceId.test(key)) throw new Error('Invalid practice ID');
           fields[group + '.' + key] = value ?? deleteField();
         }
+      }
+      for (const [key, url] of Object.entries(patch.links ?? {})) {
+        if (!practiceId.test(key) || (url !== null && !practiceUrl(url))) throw new Error('Invalid song link');
+        fields['extensions.links.' + key] = url ?? deleteField();
       }
       for (const [key, mix] of Object.entries(patch.mixes ?? {})) {
         if (!backingId.test(key) || !validMix(mix)) throw new Error('Invalid audio settings');

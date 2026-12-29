@@ -2,7 +2,7 @@ import { songId, type Song, type SongCloud } from '../songs/model';
 import type { Backing } from '../songs/backing';
 import { readMp3, type AudioTags } from '../songs/audio-tags';
 import { coverImage } from '../songs/cover';
-import { AudioError, cacheAudio, cachedAudio, prepareAudioUpload } from '../songs/drive';
+import { AudioError, cacheAudio, cachedAudio, prepareDriveUpload } from '../songs/drive';
 
 interface Draft {
   track: Backing;
@@ -134,7 +134,7 @@ export function bindBackingEditor(dirty: () => void, suggest: () => void) {
     const { signal } = controller;
     const items = drafts;
     const needsDrive = items.some(d => !d.track.driveId && d.drive.checked);
-    const upload = needsDrive ? await prepareAudioUpload(cloud, uid, signal) : undefined;
+    const upload = needsDrive ? await prepareDriveUpload(cloud, uid, signal) : undefined;
     signal.throwIfAborted();
     for (const item of items) {
       const { track, file, drive, label } = item;
@@ -155,7 +155,7 @@ export function bindBackingEditor(dirty: () => void, suggest: () => void) {
       }
       signal.throwIfAborted();
     }
-    song.extensions = { audio: items.map(d => ({ ...d.track })), mainAudio: items.find(d => d.main.checked)?.track.id ?? '' };
+    song.extensions = { ...song.extensions, audio: items.map(d => ({ ...d.track })), mainAudio: items.find(d => d.main.checked)?.track.id ?? '' };
   }
   return {
     prepare, reset,

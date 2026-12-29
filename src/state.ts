@@ -7,7 +7,7 @@ export type SoundName = 'click' | 'beep' | 'cowbell' | 'kick' | 'snare' | 'hihat
 export type ClickVolume = 'soft' | 'medium' | 'equal';
 
 /** Top-level pages. */
-export type AppMode = 'metronome' | 'exercises' | 'polyrhythm' | 'songs' | 'studio';
+export type AppMode = 'metronome' | 'exercises' | 'polyrhythm' | 'songs' | 'studio' | 'scores';
 
 /**
  * One polyrhythm voice (a limb). It fires `pulses` evenly-spaced hits across the
@@ -204,7 +204,7 @@ export const GAP_BARS_MAX = 16;
 export function defaultSettings(): Settings {
   return {
     mode: 'metronome',
-    showPolyrhythm: true,
+    showPolyrhythm: false,
     theme: 'classic',
     bpm: 120,
     beats: 4,
@@ -354,7 +354,7 @@ export function loadSettings(): Settings {
 
     return {
       mode,
-      showPolyrhythm: parsed.showPolyrhythm !== false,
+      showPolyrhythm: typeof parsed.showPolyrhythm === 'boolean' ? parsed.showPolyrhythm : fallback.showPolyrhythm,
       theme: isThemeName(parsed.theme) ? parsed.theme : fallback.theme,
       bpm: clampBpm(Number(parsed.bpm) || fallback.bpm),
       beats,

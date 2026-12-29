@@ -1,3 +1,4 @@
+import { bindScores } from './scores';
 import { initialMix, type Backing } from '../songs/backing';
 import { coverImage, mainBacking, songCover } from '../songs/cover';
 import { AudioError } from '../songs/drive';
@@ -33,7 +34,7 @@ function libraryError(code: string) {
 }
 
 export function isLibrary(mode: AppMode) {
-  return mode === 'songs' || mode === 'studio';
+  return mode === 'songs' || mode === 'studio' || mode === 'scores';
 }
 
 export function bindSongs(log: PracticeLog, actions: {
@@ -46,7 +47,8 @@ export function bindSongs(log: PracticeLog, actions: {
   const body = el('library-body');
   const status = el('library-status');
   const detail = el('song-detail');
-  const back = el('song-back');
+  const back = el('song-back') as HTMLButtonElement;
+  const songIndex = el('song-index');
   const list = el('song-list');
   const order = bindSongOrder(list, renderList);
   const page = document.scrollingElement ?? document.documentElement;
@@ -69,12 +71,16 @@ export function bindSongs(log: PracticeLog, actions: {
   });
   const playlist = bindPlaylist(() => editing && uid && log.songs && !failure && loaded && !writing
     ? { uid, songs, cloud: log.songs, cached } : null);
+  const scores = bindScores(() => current && !editing ? {
+    song: current, track: playingSource ? player.score : undefined, onPlay: actions.videoStarted,
+  } : undefined);
   const editor = bindSongEditor({
+    scores,
     playlist: playlist.open,
     credentials,
     save: song => void write(song),
     remove: () => void write(null),
-    cancel: () => select(null),
+    cancel: returnToList,
   });
   let mode: AppMode = 'metronome';
   let uid: string | null = null;
@@ -95,7 +101,7 @@ export function bindSongs(log: PracticeLog, actions: {
   let changed = false;
   let editing = false;
   const migrating = new Set<string>();
-  let listPosition: { id: string; top: number; pageTop: number } | undefined;
+  let listPosition: { top: number; pageTop: number } | undefined;
 
   function credentials() {
     const owner = uid;
@@ -151,9 +157,8 @@ export function bindSongs(log: PracticeLog, actions: {
   }
 
   function renderList() {
-    el('song-index').hidden = !detail.hidden || (editing && creating && !songs.size);
-    prompt.hidden = !!current || creating || (!editing && songs.size > 0);
-    if (!detail.hidden) return;
+    prompt.hidden = songIndex.hidden || songs.size > 0;
+    if (songIndex.hidden) return;
     const query = search.value.trim().toLowerCase();
     const focus = (document.activeElement as HTMLElement | null)?.dataset.moveSong;
     const top = list.scrollTop;
@@ -172,7 +177,6 @@ export function bindSongs(log: PracticeLog, actions: {
       row.append(title, subtitle);
       row.onclick = () => {
         if ((id === selected && !changed) || !editor.canLeave()) return;
-        if (!editing) listPosition = { id, top: list.scrollTop, pageTop: page.scrollTop };
         select(id);
       };
       append(row, index);
@@ -182,26 +186,38 @@ export function bindSongs(log: PracticeLog, actions: {
     if (!matches.length && loaded) {
       list.textContent = songs.size ? 'No songs match your search.' : 'Your library is empty.';
     }
-    prompt.textContent = songs.size ? 'Select a song to edit or create a new one.'
-      : editing ? 'Choose + New song to get started.' : 'Add songs in Studio on your computer.';
+    prompt.textContent = editing ? 'Choose + New song to get started.' : 'Add songs in Studio on your computer.';
+  }
+
+  function returnToList() {
+    const id = selected;
+    select(null);
+    const row = [...list.querySelectorAll('button')].find(item => item.dataset.songId === id);
+    (row ?? search).focus({ preventScroll: true });
+    list.scrollTop = listPosition?.top ?? 0;
+    page.scrollTop = listPosition?.pageTop ?? 0;
   }
 
   function select(id: string | null, create = false) {
+    const opening = editing ? el('song-editor').hidden : detail.hidden;
+    scores.dismiss();
     player.clear();
     playingSource = undefined;
     grooves.clear();
     practiceStatus.textContent = '';
     editor.close();
     changed = false;
-    if (id !== listPosition?.id) listPosition = undefined;
     selected = id;
     current = id ? songs.get(id) : undefined;
     creating = create;
-    const opening = detail.hidden && current && !editing;
+    scores.song(editing ? [] : current?.extensions?.scores);
+    const inSong = !!current || creating;
+    if (!songIndex.hidden && inSong) listPosition = { top: list.scrollTop, pageTop: page.scrollTop };
+    songIndex.hidden = inSong;
     detail.hidden = !current || editing;
     body.classList.toggle('has-song', !detail.hidden);
-    back.hidden = detail.hidden;
-    el('library-heading').hidden = !detail.hidden;
+    back.hidden = !inSong;
+    el('library-heading').hidden = inSong;
     el('song-name').textContent = current?.title ?? '';
     el('player-caption').textContent = current?.title ?? '';
     el('song-by').textContent = current?.artist ?? '';
@@ -214,11 +230,16 @@ export function bindSongs(log: PracticeLog, actions: {
     renderList();
     renderStatus();
     if (editing) {
-      if (current || creating) editor.open(current, !songs.size, uid ?? undefined);
+      if (!inSong) return;
+      editor.open(current, !songs.size, uid ?? undefined);
+      if (opening) {
+        page.scrollTop = 0;
+        if (current) back.focus({ preventScroll: true });
+      }
       return;
     }
     if (!current) return;
-    grooves.render(current.grooves);
+    grooves.render(current.grooves, current.extensions?.links);
     migrateLoops(current);
     if (opening) {
       page.scrollTop = 0;
@@ -277,6 +298,7 @@ export function bindSongs(log: PracticeLog, actions: {
   }
 
   function renderStatus() {
+    back.disabled = writing;
     el('song-retry').hidden = !failure;
     el('song-retry').textContent = retryTimer ? 'Retry now' : 'Retry';
     status.textContent = !uid ? '' : failure ? libraryError(failure) + (retryTimer ? ' Retrying automatically…' : '') + (access ? ' ' + access : '')
@@ -284,12 +306,15 @@ export function bindSongs(log: PracticeLog, actions: {
       : changed ? 'Song changed on another device. Reopen it to get the latest version.'
       : cached && detail.hidden ? 'Cached library · Waiting for sync…' : '';
     el('open-songs').textContent = current ? 'Practice this song →' : 'Back to Songs';
+    el('library-bar').hidden = mode === 'scores' && !!uid;
+    el('open-scores').hidden = !editing || !uid || writing;
     el('import-playlist').hidden = !editing || !uid || !!failure || !loaded || writing;
     el('song-new').hidden = !editing || !!failure || !loaded;
     for (const id of ['song-save', 'song-delete']) {
       (el(id) as HTMLButtonElement).disabled = !!failure || writing;
     }
-    body.hidden = !uid || !loaded;
+    body.hidden = !uid || !loaded || mode === 'scores';
+    if (mode === 'scores') status.textContent = '';
     el('library-login').hidden = !!uid;
   }
 
@@ -314,15 +339,16 @@ export function bindSongs(log: PracticeLog, actions: {
         const merged = { ...previous, ...song };
         if (song.extensions) merged.extensions = { ...previous?.extensions, ...song.extensions };
         songs.set(id, merged);
+        select(id);
+        editor.message('Saved');
+      } else {
+        songs.delete(id);
+        returnToList();
       }
-      else songs.delete(id);
-      search.value = '';
-      select(song ? id : null);
-      if (song) editor.message('Saved');
     } catch (reason) {
       if (token === generation) editor.message(reason instanceof AudioError ? reason.message
         : song?.extensions && errorCode(reason) === 'permission-denied'
-          ? 'Firestore denied audio metadata. Check the published rules for song extensions.'
+          ? 'Firestore denied song metadata. Check the published rules for song extensions.'
           : `Change not saved (${errorCode(reason)}). Check the song and retry.`);
     } finally {
       if (token === generation) {
@@ -339,7 +365,7 @@ export function bindSongs(log: PracticeLog, actions: {
     uid = isLibrary(mode) ? log.owner : null;
     chapters?.stop();
     chapterStatus.textContent = '';
-    const auth = credentials();
+    const auth = mode === 'scores' ? undefined : credentials();
     chapters = uid && auth ? chapterLibrary(uid, auth, text => { chapterStatus.textContent = text; }) : undefined;
     songs = new Map();
     loaded = cached = writing = false;
@@ -347,7 +373,8 @@ export function bindSongs(log: PracticeLog, actions: {
     body.inert = false;
     listPosition = undefined;
     search.value = '';
-    order.connect(uid, log.songs);
+    scores.connect(uid, log.songs, mode === 'scores');
+    order.connect(mode === 'scores' ? null : uid, log.songs);
     select(null);
     listen();
   }
@@ -359,7 +386,7 @@ export function bindSongs(log: PracticeLog, actions: {
     retryTimer = undefined;
     unsubscribe?.();
     const token = ++listenerId;
-    if (!uid || !log.songs) return;
+    if (!uid || !log.songs || mode === 'scores') return;
     unsubscribe = log.songs.watch(uid, (data, fromCache) => {
       if (token !== listenerId) return;
       if (failure && fromCache) return;
@@ -381,8 +408,11 @@ export function bindSongs(log: PracticeLog, actions: {
         const old = current;
         current = { ...old, loops: next.loops, grooves: next.grooves };
         if (old.extensions || next.extensions) current.extensions = {
-          ...old.extensions, mixes: next.extensions?.mixes, videoBeats: next.extensions?.videoBeats,
+          ...old.extensions, ...(!editing ? { scores: next.extensions?.scores } : {}), links: next.extensions?.links, mixes: next.extensions?.mixes, videoBeats: next.extensions?.videoBeats,
         };
+        if (!editing && JSON.stringify(old.extensions?.scores) !== JSON.stringify(next.extensions?.scores)) {
+          scores.song(next.extensions?.scores);
+        }
         if (playingSource) {
           const id = playingSource;
           const settings = (song: Song) => song.extensions?.mixes?.[id] ?? song.extensions?.videoBeats?.[id];
@@ -391,7 +421,10 @@ export function bindSongs(log: PracticeLog, actions: {
           }
         }
         if (!editing && JSON.stringify(next.loops) !== JSON.stringify(old.loops)) player.syncLoops();
-        if (!editing && JSON.stringify(next.grooves) !== JSON.stringify(old.grooves)) grooves.render(next.grooves);
+        if (!editing && (JSON.stringify(next.grooves) !== JSON.stringify(old.grooves) ||
+            JSON.stringify(next.extensions?.links) !== JSON.stringify(old.extensions?.links))) {
+          grooves.render(next.grooves, next.extensions?.links);
+        }
       }
       if (selected && !writing && (!next || !current || !sameMetadata(next, current))) {
         // Keep the active playback position and loop during remote edits.
@@ -422,16 +455,19 @@ export function bindSongs(log: PracticeLog, actions: {
 
   function show(next: AppMode) {
     const wasOpen = isLibrary(mode);
+    const switchShelf = mode === 'scores' || next === 'scores';
     if (wasOpen) playlist.dismiss();
     mode = next;
     editing = mode === 'studio' && (desktop?.matches ?? true);
-    body.classList.toggle('is-studio', editing);
     root.hidden = !isLibrary(mode);
     if (!wasOpen && root.hidden) return;
-    el('library-heading').textContent = editing ? 'Studio' : 'Songs';
-    el('open-studio').hidden = editing || desktop?.matches === false;
+    el('library-heading').textContent = editing ? 'Studio' : mode === 'scores' ? 'Sheet music' : 'Songs';
+    el('library-login-text').textContent = mode === 'scores'
+      ? 'Sign in with Google in Settings to upload and read PDFs from your private sheet music library.'
+      : 'Sign in with Google to open your songs and sheet music on all your devices.';
+    el('open-studio').hidden = editing || mode === 'scores' || desktop?.matches === false;
     el('open-songs').hidden = !editing;
-    if (root.hidden || !wasOpen || writing) connect();
+    if (root.hidden || !wasOpen || writing || switchShelf) connect();
     else select(selected, editing && loaded && !cached && !failure && !songs.size);
   }
 
@@ -440,8 +476,9 @@ export function bindSongs(log: PracticeLog, actions: {
   });
   desktop?.addEventListener('change', () => {
     // A window resize must not reset a draft or interrupt playback.
-    if (isLibrary(mode) && !editing) el('open-studio').hidden = !desktop.matches;
+    if (isLibrary(mode) && mode !== 'scores' && !editing) el('open-studio').hidden = !desktop.matches;
   });
+  el('open-scores').onclick = scores.manage;
   el('import-playlist').onclick = () => playlist.open();
   el('open-studio').onclick = () => {
     if (mode === 'studio') show(mode);
@@ -455,15 +492,8 @@ export function bindSongs(log: PracticeLog, actions: {
   };
   el('song-new').onclick = () => { if (editor.canLeave()) select(null, true); };
   search.oninput = renderList;
-  back.onclick = () => {
-    const previous = listPosition;
-    const id = previous?.id ?? selected;
-    select(null);
-    const row = [...list.querySelectorAll('button')].find(item => item.dataset.songId === id);
-    (row ?? search).focus({ preventScroll: true });
-    list.scrollTop = previous?.top ?? 0;
-    page.scrollTop = previous?.pageTop ?? 0;
-  };
+  back.onclick = () => { if (!writing && editor.canLeave()) returnToList(); };
+
   el('song-metronome').onclick = () => {
     if (current && !editing) actions.metronome(current.bpm);
   };
@@ -471,7 +501,7 @@ export function bindSongs(log: PracticeLog, actions: {
 
   return {
     show,
-    canLeave: () => writing || editor.canLeave(),
+    canLeave: () => (!scores.busy || window.confirm('Stop the PDF upload and leave?')) && (writing || editor.canLeave()),
     toggleVideo: player.toggle,
   };
 }
@@ -479,6 +509,7 @@ export function bindSongs(log: PracticeLog, actions: {
 function sameMetadata(a: Song, b: Song) {
   return a.title === b.title && a.artist === b.artist && a.notes === b.notes &&
     a.beats === b.beats && a.unit === b.unit && a.bpm === b.bpm && a.primary === b.primary &&
+    JSON.stringify(a.extensions?.scores) === JSON.stringify(b.extensions?.scores) &&
     a.extensions?.mainAudio === b.extensions?.mainAudio &&
     a.extensions?.audio?.length === b.extensions?.audio?.length &&
     (a.extensions?.audio ?? []).every((track, i) => {

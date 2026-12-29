@@ -197,6 +197,7 @@ const library = bindSongs(practice, {
     sessionMenu.onPlay();
   },
 });
+const modeScores = document.getElementById('mode-scores')!;
 const modeSongs = document.getElementById('mode-songs')!;
 const modeMetronome = document.getElementById('mode-metronome') as HTMLButtonElement;
 const modeExercises = document.getElementById('mode-exercises') as HTMLButtonElement;
@@ -221,7 +222,8 @@ function syncMode(): void {
   const mode = store.get().mode;
   const inLibrary = isLibrary(mode);
   appEl.classList.toggle('mode-library', inLibrary);
-  modeSongs.classList.toggle('selected', inLibrary);
+  modeSongs.classList.toggle('selected', mode === 'songs' || mode === 'studio');
+  modeScores.classList.toggle('selected', mode === 'scores');
   const noticeParent = document.querySelector(inLibrary ? '#library' : '.circle-col')!;
   noticeParent.append(audioNotice);
   library.show(mode);
@@ -263,6 +265,7 @@ function setMode(requested: AppMode, fromPopState = false): void {
   syncMode();
 }
 
+modeScores.addEventListener('click', () => setMode('scores'));
 modeSongs.addEventListener('click', () => setMode('songs'));
 modeMetronome.addEventListener('click', () => setMode('metronome'));
 modeExercises.addEventListener('click', () => setMode('exercises'));
@@ -301,7 +304,7 @@ window.addEventListener('pagehide', () => {
   if (engine.running) togglePlay();
 });
 window.addEventListener('keydown', (event) => {
-  if (document.getElementById('cast-dialog')?.hasAttribute('open')) return;
+  if (document.querySelector('#cast-dialog[open], #score-dialog[open], #score-viewer[open]')) return;
   const target = event.target instanceof Element ? event.target : null;
   const interactive = target?.closest(
     'button, input, select, textarea, a[href], [role="button"], [contenteditable]:not([contenteditable="false"])',

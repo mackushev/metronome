@@ -7,6 +7,7 @@ const MODE_SLUGS: Record<string, AppMode> = {
   polyrhythm: 'polyrhythm',
   songs: 'songs',
   studio: 'studio',
+  scores: 'scores',
 };
 
 /** The default mode is "metronome" — used when the URL has no mode segment. */

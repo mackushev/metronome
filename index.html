@@ -39,8 +39,9 @@
         <nav class="mode-switch" aria-label="View">
           <button class="mode-pill selected" id="mode-metronome" type="button" aria-label="Metronome"><span>Metronome</span><span class="short-mode">Metro</span></button>
           <button class="mode-pill" id="mode-exercises" type="button" aria-label="Exercises"><span>Exercises</span><span class="short-mode">Exer.</span></button>
-          <button class="mode-pill" id="mode-polyrhythm" type="button" aria-label="Polyrhythm"><span>Polyrhythm</span><span class="short-mode">Poly</span></button>
+          <button class="mode-pill" id="mode-polyrhythm" type="button" aria-label="Polyrhythm" hidden><span>Polyrhythm</span><span class="short-mode">Poly</span></button>
           <button class="mode-pill" id="mode-songs" type="button">Songs</button>
+          <button class="mode-pill" id="mode-scores" type="button" aria-label="Sheet music"><span>Sheet music</span><span class="short-mode">PDF</span></button>
         </nav>
         <button id="cast-test" class="settings-toggle" type="button" aria-label="Test Google Cast"
                 aria-haspopup="dialog" aria-controls="cast-dialog" title="Test Google Cast">
@@ -129,7 +130,7 @@
               <ul id="history-list" aria-label="Completed sessions" hidden></ul>
             </section>
             <label class="toggle polyrhythm-visibility">
-              <input id="show-polyrhythm" type="checkbox" checked />
+              <input id="show-polyrhythm" type="checkbox" />
               Show Polyrhythm tab
             </label>
             <div class="balance-label settings-first-label">Beat sound</div>
@@ -293,7 +294,7 @@
                 </div>
                 <div id="loop-actions" hidden>
                   <button type="button" id="loop-edit">✎ Name</button>
-                  <button type="button" id="loop-groove">+ Groove</button>
+                  <button type="button" id="loop-groove">+ Link</button>
                   <button type="button" id="loop-delete">Delete</button>
                 </div>
                 <div id="chapter-import" hidden>
@@ -321,13 +322,86 @@
           <strong id="player-caption" aria-hidden="true"></strong>
           <small id="song-speed-note" role="status"></small>
         </div>
-        <div class="song-bar">
+        <div class="song-bar" id="library-bar">
           <button type="button" id="song-back" hidden>← All songs</button>
           <h1 id="library-heading">Songs</h1>
+          <button id="open-scores" hidden>Manage PDFs</button>
           <button id="import-playlist" hidden>Import playlist</button>
           <button id="open-studio">Studio</button>
           <button id="open-songs" hidden>Back to Songs</button>
         </div>
+        <section id="score-screen" aria-label="Sheet music" hidden></section>
+        <dialog id="score-dialog" aria-labelledby="score-heading">
+          <div class="song-bar">
+            <h2 id="score-heading">Sheet music</h2>
+            <button type="button" id="score-close" aria-label="Close sheet music">✕</button>
+          </div>
+          <section id="score-shelf">
+            <div class="song-bar" id="score-management">
+              <h1 id="score-screen-title" hidden>Sheet music</h1>
+              <button type="button" id="score-manage" hidden>Manage</button>
+              <button type="button" id="score-upload" class="song-primary">+ Upload PDF</button>
+              <input id="score-files" type="file" accept=".pdf,application/pdf" multiple hidden />
+              <button type="button" id="score-archive">Archive</button>
+            </div>
+            <button type="button" id="score-drop" hidden>
+              <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M5 3h9l5 5v13H5z M14 3v5h5 M12 18v-7m-3 3 3-3 3 3"/>
+              </svg>
+              <strong>Choose PDF files<span> or drop them here</span></strong>
+              <small>Open a score or practice an étude without creating a song.</small>
+            </button>
+            <small id="score-info"></small>
+            <div id="score-status" role="status"></div>
+            <div id="score-progress" role="status"></div>
+            <div id="score-pending" hidden>
+              <strong id="score-selection"></strong>
+              <div class="song-bar">
+                <button type="button" class="song-primary" id="score-connect">Connect Google Drive &amp; upload</button>
+                <button type="button" id="score-cancel">Cancel</button>
+              </div>
+            </div>
+            <input id="score-search" type="search" aria-label="Search sheet music" placeholder="Search PDF names, bookmarks and page text" maxlength="200" />
+            <div id="score-indexing" role="status" hidden></div>
+            <div id="score-matches"></div>
+            <strong id="score-all">All PDFs</strong>
+            <div id="score-books"></div>
+          </section>
+        </dialog>
+        <dialog id="score-viewer" aria-label="Sheet music viewer">
+          <div id="score-toolbar">
+            <strong id="score-title"></strong>
+            <button type="button" id="score-prev" aria-label="Previous page">←</button>
+            <input id="score-page" type="number" min="1" inputmode="numeric" aria-label="Page number" />
+            <span id="score-count"></span>
+            <button type="button" id="score-next" aria-label="Next page">→</button>
+            <button type="button" id="score-fit">Fit width</button>
+            <button type="button" id="score-use" class="song-primary" hidden>Link page</button>
+            <button type="button" id="score-use-right" class="song-primary" hidden></button>
+            <button type="button" id="score-exit" aria-label="Close PDF">✕</button>
+          </div>
+          <div id="score-paper" tabindex="0"></div>
+          <section id="score-practice" aria-label="Song practice" hidden>
+            <div id="score-controls">
+              <div id="score-grip" title="Drag to move">
+                <span aria-hidden="true">⠿</span><span id="score-beat" class="track-pulse" aria-label="Beat">–</span>
+              </div>
+              <button type="button" id="score-play" aria-label="Play track">▶</button>
+              <button type="button" id="score-click" title="Metronome and beat flash" aria-pressed="false">Click</button>
+              <button type="button" id="score-down" aria-label="Decrease tempo">−</button>
+              <output id="score-tempo" aria-label="Speed relative to original">100%</output>
+              <button type="button" id="score-up" aria-label="Increase tempo">+</button>
+            </div>
+            <div id="score-timeline" hidden>
+              <span id="score-elapsed">0:00</span>
+              <input type="range" id="score-seek" aria-label="Track position" min="0" step="0.1" value="0" />
+              <span id="score-duration"></span>
+            </div>
+            <small id="score-audio-error" role="status"></small>
+          </section>
+          <div id="score-message" role="status"></div>
+          <button type="button" id="score-fetch" hidden>Load from Google Drive</button>
+        </dialog>
         <dialog id="playlist-dialog" aria-labelledby="playlist-heading">
           <div class="song-bar">
             <h2 id="playlist-heading">Import YouTube playlist</h2>
@@ -350,7 +424,7 @@
           </div>
         </dialog>
         <div id="library-login">
-          <p>Sign in with Google to open your song library on all your devices.</p>
+          <p id="library-login-text">Sign in with Google to open your songs and sheet music on all your devices.</p>
           <button id="song-settings">Open settings</button>
         </div>
         <div class="song-bar" role="status">
@@ -373,25 +447,26 @@
               </div>
               <button id="song-metronome" type="button">Metronome →</button>
             </div>
+            <div id="song-scores" hidden></div>
             <section id="song-grooves" aria-labelledby="grooves-heading">
               <div class="song-bar">
-                <strong id="grooves-heading">Groove Scribe</strong>
+                <strong id="grooves-heading">Practice links</strong>
                 <button type="button" id="groove-add">+ Add links</button>
               </div>
               <div id="groove-list"></div>
               <small id="practice-status" role="status"></small>
-              <a id="groove-fallback" target="_blank" rel="noopener noreferrer" hidden>Pop-up blocked. Open Groove Scribe in a new tab ↗</a>
+              <a id="groove-fallback" target="_blank" rel="noopener noreferrer" hidden>Pop-up blocked. Open link in a new tab ↗</a>
             </section>
             <p id="song-notes"></p>
           </section>
           <dialog id="groove-dialog" aria-labelledby="groove-heading">
             <form id="groove-form">
-              <h2 id="groove-heading">Groove Scribe</h2>
+              <h2 id="groove-heading">Add links</h2>
               <label id="loop-name-field" hidden>Loop name
                 <input type="text" id="loop-name" maxlength="80" placeholder="Chorus, fill, bridge…" />
               </label>
               <label><span id="groove-prompt"></span>
-                <textarea id="groove-links" rows="4" placeholder="https://gscribe.com/share/… or https://www.mikeslessons.com/groove/…" required spellcheck="false"></textarea>
+                <textarea id="groove-links" rows="4" placeholder="https://www.songsterr.com/…" autocapitalize="off" required spellcheck="false"></textarea>
               </label>
               <div class="song-bar">
                 <button type="button" id="groove-unlink" hidden>Unlink</button>
@@ -438,6 +513,11 @@
                 / <select id="song-unit" aria-label="Beat unit"><option>2</option><option>4</option><option>8</option><option>16</option></select>
               </div>
             </div>
+            <div class="song-bar">
+              <strong>Sheet music</strong>
+              <button type="button" id="score-link">+ Link PDF page</button>
+            </div>
+            <div id="editor-scores" hidden></div>
             <label>Notes<textarea id="song-memo" rows="3" maxlength="10000"></textarea></label>
             <div class="song-bar">
               <button type="submit" class="song-primary" id="song-save">Save song</button>

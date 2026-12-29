@@ -21,6 +21,8 @@ export interface AudioPlayer extends VideoTransport {
   getAvailablePlaybackRates(): number[];
   setPlaybackRate(rate: number): void;
   applyMix(mix: Mix): void;
+  readonly clickEnabled: boolean;
+  follow(target?: HTMLElement | null): void;
 }
 
 function peaks(buffer: AudioBuffer) {
@@ -175,8 +177,9 @@ export function mountBacking(screen: HTMLElement, track: Backing, file: Blob, in
   window.addEventListener('pagehide', flush);
 
   function change(patch: Partial<Mix>) {
-    const timing = Object.keys(patch).some(k => !['audio', 'click', 'flash'].includes(k));
+    const timing = Object.keys(patch).some(k => !['audio', 'click', 'flash', 'speed'].includes(k));
     if (timing) pulse.reset();
+    else if (patch.speed !== undefined) pulse.retime(context);
     mix = { ...mix, ...patch };
     controls();
     window.clearTimeout(saveTimer);
@@ -266,6 +269,8 @@ export function mountBacking(screen: HTMLElement, track: Backing, file: Blob, in
       update(false);
     },
     isAudio: true,
+    get clickEnabled() { return mix.enabled; },
+    follow(target) { pulse.follow(target, mix); update(); },
     applyMix(value) {
       if (saveTimer !== undefined || (Object.keys(mix) as (keyof Mix)[]).every(k => mix[k] === value[k])) return;
       pulse.reset();

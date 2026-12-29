@@ -1,5 +1,5 @@
 import { defineConfig, type Plugin } from 'vite';
-import { copyFileSync } from 'node:fs';
+import { copyFileSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { VitePWA } from 'vite-plugin-pwa';
 
@@ -31,13 +31,26 @@ export default defineConfig(({ command }) => ({
     allowedHosts: ['.yandex.net'],
   },
   plugins: [
+    {
+      name: 'pdfjs-assets',
+      apply: 'build',
+      generateBundle() {
+        for (const dir of ['wasm', 'standard_fonts', 'cmaps']) {
+          const root = resolve(__dirname, 'node_modules/pdfjs-dist', dir);
+          for (const name of readdirSync(root)) {
+            if (name.startsWith('quickjs')) continue;
+            this.emitFile({ type: 'asset', fileName: 'pdfjs/' + dir + '/' + name, source: readFileSync(resolve(root, name)) });
+          }
+        }
+      },
+    },
     // Offline mode: the service worker precaches the whole app (it is fully
     // client-side — sound is synthesized, settings live in localStorage)
     VitePWA({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.svg'],
       workbox: {
-        globPatterns: ['**/*.{js,wasm,css,html,woff2,webp}'],
+        globPatterns: ['**/*.{js,mjs,wasm,css,html,woff2,webp}'],
         // Ensure the new service worker takes over immediately after install,
         // so users never run stale JS/CSS from a previous deployment.
         skipWaiting: true,
@@ -46,12 +59,17 @@ export default defineConfig(({ command }) => ({
         // precache (which would force a full download on first load) and serve
         // it from a runtime cache instead, so pages stay available offline once
         // viewed.
-        globIgnores: ['**/content/**'],
+        globIgnores: ['**/content/**', '**/pdfjs/**'],
         // Let the service worker handle SPA sub-paths (/exercises, /polyrhythm)
         // by serving the cached index.html for navigation requests.
         navigateFallback: 'index.html',
         navigateFallbackDenylist: [/^\/content\//, /\.\w+$/],
         runtimeCaching: [
+          {
+            urlPattern: ({ url }) => url.origin === self.location.origin && url.pathname.includes('/pdfjs/'),
+            handler: 'StaleWhileRevalidate',
+            options: { cacheName: 'pdfjs-assets' },
+          },
           {
             urlPattern: ({ url }) => url.pathname.includes('/content/'),
             // NetworkFirst (not CacheFirst): descriptors and sheet images share

@@ -11,6 +11,7 @@ Live: https://mackushev.github.io/metronome/ (moving to https://beat.js.org)
 ### Navigation
 
 Use the top navigation to switch modes. Open Studio from Songs on a computer.
+Polyrhythm is hidden by default. Enable it in **☰ → Show Polyrhythm tab**.
 
 | Mode | URL | Description |
 |------|-----|-------------|
@@ -18,6 +19,7 @@ Use the top navigation to switch modes. Open Studio from Songs on a computer.
 | **Exercises** | `/exercises` | Sheet-music practice view with auto-advance and filtering by page/topic |
 | **Polyrhythm** | `/polyrhythm` | Two independent pulse streams (A : B) sharing one cycle on the circle |
 | **Songs** | `/songs` | Practice with a video or backing track, loop a section or open the metronome at the song tempo |
+| **Sheet music** | `/scores` | Read a PDF or practice an étude independently of songs |
 | **Studio** | `/studio` | Create, edit and delete song cards on a computer |
 
 ### Test a TV with Google Cast
@@ -48,6 +50,10 @@ and descriptions, plus tags for single links. The Worker returns the BPM
 and source along with named timestamps, discarding full descriptions and tags. If enhanced metadata is
 unavailable, single links fall back to the public oEmbed title and channel.
 The defaults are 120 BPM and 4/4. The first beat is accented.
+
+Studio shows the song list at the same width as Songs. Select a song to open
+its editor. **Save song** keeps the editor open. **← All songs** returns
+to the list with your search and scroll position preserved.
 
 Use **+ Add video** for more versions. Each gets an editable label and
 category (Original, Lesson, Drumless, Cover or Other). Choose **Main** to
@@ -133,19 +139,78 @@ check the times and choose **Add to My loops**.
 Loops sync with the song in Firestore. Each audio or video version has its
 own list. Reopening a song always starts in **Full song** mode.
 
-Under **Groove Scribe**, use **+ Add links** to paste one or more
-**gscribe.com/share/** or **mikeslessons.com/groove/** links, one per line. Use **+ Groove** on a
-loop to attach a single link, and **✎** to change or unlink it. Opening
-a groove pauses playback and launches a separate window (or a browser tab).
-Close it to return to the same loop and press play to resume.
+Under **Practice links**, use **+ Add links** to paste any HTTP or HTTPS
+links, one per line. You can mix Songsterr tabs, Groove Scribe exercises,
+lessons and other resources. Use **+ Link** on a loop to attach one link,
+then **✎** to change or unlink it. Opening a link pauses playback and
+launches a separate window or browser tab. Close it to return to the same
+loop and press play to resume.
 
-On phones, you can manage loops and grooves. Song metadata stays in desktop Studio.
+On phones, you can manage loops and links. Song metadata stays in desktop Studio.
 Search by title or artist and select a song
 to open the player. **← All songs** returns to the same search and
 scroll position. **Metronome →** opens the main metronome at the saved
 song BPM with playback stopped.
 Your meter, trainer, accents and subdivisions stay unchanged. Enter **Stage**
 from the metronome.
+
+### Sheet music
+
+Choose **Sheet music** (**PDF** on small screens) in the top navigation.
+Select **+ Upload PDF** or drop files into the library. If prompted, click
+**Connect Google Drive & upload** and choose your Metronome Google account.
+**Retry upload** keeps the files selected if Drive sign-in fails.
+The library skips a PDF when its name (ignoring case) and page count
+match an existing entry, including archived PDFs. Give different editions
+distinct names. **Manage** shows older duplicates without deleting files
+or changing song links.
+Each unlocked PDF (up to 2,000 pages) goes into the same private Metronome
+folder in Google Drive as backing tracks. Uploading does not create or edit
+a song. Use **Manage** or **Studio → Manage PDFs** to rename and archive. Archiving keeps existing links
+working and the file in Drive. Open **Archive** to restore a book.
+
+The library shows a first-page thumbnail for each PDF. Search results
+and song links preview the specific page when the PDF is cached on this
+device. Otherwise they show the cover until you load the book from Drive.
+
+Open **Sheet music** on any device, or go straight to `/scores`.
+Tap the left or right half of the viewer to turn pages, or use the arrows,
+keyboard or page number. Scrolling and pinch zoom leave the page in place.
+On wide landscape screens, two pages appear side by side. Arrows turn
+a spread at a time. Type a page number to put it on the left. When linking
+a song, choose either page of the spread. **Fit width** enlarges the view.
+The library remembers the last page per browser and account. Use **Load from Google Drive** on a new device. As
+with audio, cached copies can remain on the device after sign-out.
+
+In the Studio song editor, **+ Link PDF page** suggests pages based on the
+song title and artist. Search manually, enter a physical PDF page number
+(starting at 1), or preview the PDF and select **Link page**. Save the song.
+A song can link to several pages and the same book can serve many songs.
+Opening a song's PDF always starts at its linked page.
+
+In a song's PDF, drag the floating panel by its beat indicator. **▶** plays
+or pauses the selected backing track or video. **Click** starts a metronome
+with a flashing beat counter. The panel shows speed as a percentage of the
+original song tempo. Use **− / +** to adjust the metronome or playing track
+in steps of 5 percentage points, subject to the player's supported rates.
+During playback the click follows the track's downbeat, meter and speed.
+The page edges glow on beat one unless reduced motion is enabled. The bar
+below the buttons shows the track position and duration. Tap or drag to
+seek. Seeking outside a loop returns to full-track playback.
+Closing the PDF stops the standalone metronome and restores the player's click and flash settings
+without pausing the track.
+
+PDF.js reads the whole text layer and bookmarks in your browser and keeps
+a short excerpt per page (90–256 characters), prioritizing likely titles.
+Search handles common English and Russian word forms, articles, accents,
+PDF word breaks and minor typos. Older indexes refresh from cached files
+when you open the library. Use **Update from Drive** for missing
+copies, or **Manage → Update** on any PDF (including archived books) to
+reload it from Drive and rebuild its search index. Song links keep their
+page numbers. The private Firestore catalog under
+`users/{uid}/private/sheetMusic/files` stores these snippets, names, page
+counts, small JPEG covers and Drive IDs. Image-only scans without bookmarks support filename
+search and manual page selection. There is no OCR.
 
 ### Practice with a backing track
 

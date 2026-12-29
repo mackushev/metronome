@@ -1,4 +1,4 @@
-import { newPracticeId, type SongLoop } from './model';
+import { grooveUrl, newPracticeId, type SongLoop } from './model';
 import { bindNavigation, clock, type Section } from './navigation';
 import { bindTimestampPaste } from './timestamp-paste';
 import type { Chapter } from './youtube-api';
@@ -24,7 +24,7 @@ export function bindLoops(transport: {
   const mark = button('loop-mark');
   const full = button('loop-full');
   const edit = button('loop-edit');
-  const groove = button('loop-groove');
+  const link = button('loop-groove');
   const remove = button('loop-delete');
   const navigation = bindNavigation(section => {
     select();
@@ -57,6 +57,7 @@ export function bindLoops(transport: {
       if (!loop) return { ...value, id };
       delete loop.name;
       delete loop.groove;
+      delete loop.link;
       Object.assign(loop, value, { id });
       return loop;
     });
@@ -91,14 +92,19 @@ export function bindLoops(transport: {
       const loop = personal(section);
       if (name) loop.name = name;
       else delete loop.name;
-      if (url) loop.groove = url;
-      else delete loop.groove;
+      delete loop.groove;
+      delete loop.link;
+      if (url) loop[grooveUrl(url) ? 'groove' : 'link'] = url;
       save(loop);
       render();
     }, focusLink);
   }
   edit.onclick = () => editLoop(false);
-  groove.onclick = () => active?.groove ? actions.open(active.groove) : editLoop(true);
+  link.onclick = () => {
+    const url = active?.link ?? active?.groove;
+    if (url) actions.open(url);
+    else editLoop(true);
+  };
   remove.onclick = () => {
     if (!active || active.chapter) return;
     const id = active.id;
@@ -116,7 +122,9 @@ export function bindLoops(transport: {
     full.setAttribute('aria-pressed', String(!active && start === undefined));
     navigation.render([...loops, ...chapters.filter(c => c.b - c.a >= minLoop)], active, duration, transport.position());
     el('loop-actions').hidden = !active;
-    groove.textContent = active?.groove ? 'Groove ↗' : '+ Groove';
+    const url = active?.link ?? active?.groove;
+    link.textContent = url ? 'Link ↗' : '+ Link';
+    link.title = url || 'Attach a link';
     remove.hidden = !!active?.chapter;
     edit.textContent = active?.chapter ? '✎ Save a copy' : '✎ Name';
     trim.hidden = !active;

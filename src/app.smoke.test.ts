@@ -262,7 +262,7 @@ describe('smoke: the app mounts', () => {
     expect((document.getElementById('beat-bar') as HTMLElement).hidden).toBe(false);
   });
 
-  it('hides Polyrhythm from Settings, stops the active mode and respects that preference in history', () => {
+  it('hides Polyrhythm by default and respects the Settings toggle during playback and navigation', () => {
     const tab = document.querySelector<HTMLButtonElement>('#mode-polyrhythm')!;
     const checkbox = document.querySelector<HTMLInputElement>('#settings-popup #show-polyrhythm')!;
     const play = document.getElementById('play')!;
@@ -273,6 +273,13 @@ describe('smoke: the app mounts', () => {
       setItem: (key: string, value: string) => data.set(key, value),
     });
     try {
+      expect(checkbox.checked).toBe(false);
+      expect(tab.hidden).toBe(true);
+      data.set('metronome-settings-v1', JSON.stringify({ bpm: 105 }));
+      expect(loadSettings()).toMatchObject({ bpm: 105, showPolyrhythm: false });
+      settings.click();
+      checkbox.click();
+      settings.click();
       expect(checkbox.checked).toBe(true);
       expect(tab.hidden).toBe(false);
       tab.click();
@@ -298,8 +305,14 @@ describe('smoke: the app mounts', () => {
     }
   });
 
+  function openPolyrhythm() {
+    const tab = document.getElementById('mode-polyrhythm')!;
+    if (tab.hidden) document.getElementById('show-polyrhythm')!.click();
+    tab.click();
+  }
+
   it('the Polyrhythm pill shows the base ring plus voice rings and hides the beat bar', () => {
-    (document.getElementById('mode-polyrhythm') as HTMLButtonElement).click();
+    openPolyrhythm();
     expect(document.getElementById('app')!.classList.contains('mode-polyrhythm')).toBe(true);
     expect((document.getElementById('beat-bar') as HTMLElement).hidden).toBe(true);
     // base meter ticks (the beat count carries over from metronome mode) + voices 3,4,3,2
@@ -314,7 +327,7 @@ describe('smoke: the app mounts', () => {
   });
 
   it('a voice pulse stepper changes that voice ring', () => {
-    (document.getElementById('mode-polyrhythm') as HTMLButtonElement).click();
+    openPolyrhythm();
     const row0 = document.querySelectorAll('#poly-voices .poly-voice')[0];
     const [dec, inc] = row0.querySelectorAll<HTMLButtonElement>('.poly-voice-pulses .btn');
     inc.click();
@@ -327,7 +340,7 @@ describe('smoke: the app mounts', () => {
   });
 
   it('tapping a voice on/off dot disables and re-enables the whole voice', () => {
-    (document.getElementById('mode-polyrhythm') as HTMLButtonElement).click();
+    openPolyrhythm();
     const row0 = document.querySelectorAll('#poly-voices .poly-voice')[0];
     const toggle = row0.querySelector('.poly-voice-dot') as HTMLButtonElement;
     toggle.click();
@@ -341,7 +354,7 @@ describe('smoke: the app mounts', () => {
   });
 
   it('tapping a voice dot mutes only that single pulse', () => {
-    (document.getElementById('mode-polyrhythm') as HTMLButtonElement).click();
+    openPolyrhythm();
     let dots = document.querySelectorAll('#circle .dot-poly-v1');
     dots[1].dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
     dots = document.querySelectorAll('#circle .dot-poly-v1');

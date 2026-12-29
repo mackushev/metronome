@@ -1,3 +1,4 @@
+import { bindScorePractice } from '../ui/score-practice';
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -153,7 +154,32 @@ it.each([false, true])('plays and loops a backing with legacy settings (portrait
   expect(media.paused).toBe(false);
   set('.track-wave input', '11');
   expect(el('#loop-full').getAttribute('aria-pressed')).toBe('true');
-  el('#song-faster').click();
+  const panel = bindScorePractice();
+  panel.open({ song: mix, track: player.score, onPlay: vi.fn() });
+  expect(el('#score-play').getAttribute('aria-label')).toBe('Pause track');
+  expect(el('#score-tempo').textContent).toBe('50%');
+  expect(el('#score-down').disabled).toBe(true);
+  expect(el('#score-timeline').hidden).toBe(false);
+  expect(el('#score-elapsed').textContent).toBe('0:11');
+  expect(el('#score-duration').textContent).toBe('3:00');
+  expect(el('#score-click').getAttribute('aria-pressed')).toBe('true');
+  el('#score-up').click();
+  expect(media.playbackRate).toBe(0.55);
+  expect(el('#score-tempo').textContent).toBe('55%');
+  el('#score-click').click();
+  expect(el('#score-click').getAttribute('aria-pressed')).toBe('false');
+  el('#score-play').click();
+  expect(media.paused).toBe(true);
+  set('#score-seek', '62.5');
+  el('#score-seek').dispatchEvent(new Event('change'));
+  expect(media.currentTime).toBe(62.5);
+  expect(el('#score-elapsed').textContent).toBe('1:02');
+  expect(media.paused).toBe(true);
+  el('#score-play').click();
+  expect(media.paused).toBe(false);
+  panel.close();
+  expect(media.paused).toBe(false);
+  expect(el('.track-click').getAttribute('aria-pressed')).toBe('true');
   await player.showBacking({ ...track, id: 'audio-' + 'c'.repeat(32) }, mix, 'owner', cloud, vi.fn());
   expect(saveMix.mock.lastCall?.[0].speed).toBe(55);
   expect(media.paused).toBe(true);
