@@ -160,7 +160,8 @@ export function songCloud(db: Firestore): SongCloud {
       }
       for (const [key, mix] of Object.entries(patch.mixes ?? {})) {
         if (!backingId.test(key) || !validMix(mix)) throw new Error('Invalid audio settings');
-        fields['extensions.mixes.' + key] = mix;
+        // Older installed clients reject the entire song if these fields are missing.
+        fields['extensions.mixes.' + key] = { ...mix, snap: 'off', count: 0 };
       }
       await updateDoc(doc(songs(uid), id), fields);
     },

@@ -15,8 +15,6 @@ export interface Mix {
   click: number;
   enabled: boolean;
   flash: boolean;
-  count: number;
-  snap: 'off' | 'beat' | 'bar';
   speed: number;
 }
 
@@ -42,22 +40,14 @@ export function validMix(m: Mix) {
     Number.isInteger(m.beats) && m.beats >= 1 && m.beats <= 16 && [2, 4, 8, 16].includes(m.unit) &&
     Number.isFinite(m.anchor) && m.anchor >= 0 && m.anchor <= Number.MAX_SAFE_INTEGER / 1000 &&
     volume(m.audio) && volume(m.click) && typeof m.enabled === 'boolean' && typeof m.flash === 'boolean' &&
-    [0, 1, 2].includes(m.count) && ['off', 'beat', 'bar'].includes(m.snap) &&
     Number.isInteger(m.speed) && m.speed >= 50 && m.speed <= 110 && m.speed % 5 === 0;
 }
 
 export function initialMix({ bpm, beats, unit }: Pick<Mix, 'bpm' | 'beats' | 'unit'>): Mix {
-  return { bpm, beats, unit, anchor: 0, audio: 85, click: 55, enabled: false, flash: false,
-    count: 0, snap: 'off', speed: 100 };
+  return { bpm, beats, unit, anchor: 0, audio: 85, click: 55, enabled: false, flash: false, speed: 100 };
 }
 
 // All positions, including saved loops, refer to unscaled seconds in the original file.
 export function beatTime(m: Mix, index: number) { return m.anchor + index * 60 / m.bpm; }
 export function beatAt(m: Mix, seconds: number) { return (seconds - m.anchor) * m.bpm / 60; }
 export function barBeat(m: Mix, index: number) { return (index % m.beats + m.beats) % m.beats; }
-export function snapTime(m: Mix, seconds: number, duration: number) {
-  if (m.snap === 'off') return Math.min(duration, Math.round(seconds * 10) / 10);
-  const step = m.snap === 'bar' ? m.beats : 1;
-  const beat = Math.round(beatAt(m, seconds) / step) * step;
-  return Math.min(duration, Math.max(0, beatTime(m, beat)));
-}

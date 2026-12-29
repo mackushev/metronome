@@ -16,9 +16,8 @@ export interface LoopActions {
 
 export function bindLoops(transport: {
   position(): number;
-  snap(seconds: number): number;
   seekTo(seconds: number): void;
-  play(restart?: boolean): void;
+  play(): void;
 }, actions: LoopActions) {
   const el = (id: string) => document.getElementById(id)!;
   const button = (id: string) => el(id) as HTMLButtonElement;
@@ -71,7 +70,7 @@ export function bindLoops(transport: {
     render();
     if (loop) {
       transport.seekTo(loop.a);
-      transport.play(true);
+      transport.play();
     }
   }
 
@@ -134,7 +133,7 @@ export function bindLoops(transport: {
 
   mark.onclick = () => {
     if (!video) return;
-    const now = transport.snap(transport.position());
+    const now = Math.min(duration || Infinity, tenth(transport.position()));
     if (start === undefined) {
       active = undefined;
       start = now;

@@ -19,7 +19,7 @@ const put = vi.fn();
 const match = vi.fn();
 beforeEach(() => {
   document.body.innerHTML = readFileSync('index.html', 'utf8').match(/<body>([\s\S]*)<\/body>/)![1];
-  for (const id of ['library', 'library-body', 'song-detail']) el('#' + id).hidden = false;
+  for (const id of ['library', 'library-body', 'song-detail', 'song-media']) el('#' + id).hidden = false;
   put.mockReset(); match.mockReset();  vi.stubGlobal('caches', { open: async () => ({ put, match }) });
 });
 afterEach(() => {
@@ -66,7 +66,7 @@ it('creates an audio-only song, keeps bytes in the account cache and allows unli
   editor.close();
 });
 
-it('runs the shared player, aligns a loop and counts in once before repeating at half speed', async () => {
+it('starts immediately and repeats manual loop boundaries even with legacy audio settings', async () => {
   vi.useFakeTimers();
   const start = vi.fn();
   const close = vi.fn();
@@ -95,11 +95,13 @@ it('runs the shared player, aligns a loop and counts in once before repeating at
   const saveMix = vi.fn(), save = vi.fn();
   const player = bindPlayer(vi.fn(), { read: () => ({}), save, edit: vi.fn(), open: vi.fn(), saveMany: vi.fn() });
   const cover = 'data:image/jpeg;base64,/9j/2Q==';
-  await player.showBacking({ ...track, album: 'Practice album', cover }, mix, 'owner', cloud, saveMix);
+  const oldMix = { ...mix, snap: 'bar', count: 1 };
+  await player.showBacking({ ...track, album: 'Practice album', cover }, oldMix, 'owner', cloud, saveMix);
   media.onloadedmetadata();
   expect(el('.track-header img').getAttribute('src')).toBe(cover);
   expect(el('.track-album').textContent).toBe('Practice album');
-  expect(el('#player-size').hidden).toBe(true);
+  expect(el('#player-back').hidden).toBe(false);
+  expect(el('#song-speed').getAttribute('aria-orientation')).toBe('vertical');
   expect(el('#chapter-gpt').hidden).toBe(true);
   expect(el('#song-speed').min).toBe('50');
   set('#song-speed', '50');
@@ -110,31 +112,25 @@ it('runs the shared player, aligns a loop and counts in once before repeating at
   el('[data-shift="0.01"]').click();
   el('.track-click').click();
   el('.track-flash').click();
-  set('[data-mix=snap]', 'bar');
-  set('[data-mix=count]', '1');
+  expect(document.querySelector('[data-mix=snap], [data-mix=count]')).toBeNull();
   el('#loop-mark').click();
-  expect(start).toHaveBeenCalledTimes(4);
-  vi.advanceTimersByTime(4030);
-  expect(media.play).not.toHaveBeenCalled();
-  vi.advanceTimersByTime(30);
   expect(media.play).toHaveBeenCalledOnce();
-  expect(saveMix).toHaveBeenCalledWith({ ...mix, speed: 50, anchor: 2.31, enabled: true, flash: true, snap: 'bar', count: 1 });
+  expect(start).toHaveBeenCalledOnce();
+  vi.advanceTimersByTime(400);
+  expect(saveMix).toHaveBeenCalledWith(expect.objectContaining({ speed: 50, anchor: 2.31, enabled: true, flash: true }));
   media.currentTime = 4.2;
-  start.mockClear();
   el('#loop-mark').click();
   media.onseeking();
-  expect(start).toHaveBeenCalledTimes(4);
-  expect(media.paused).toBe(true);
-  expect(media.currentTime).toBeCloseTo(2.31);
-  const loop = save.mock.calls[0][1];
-  expect(loop.video).toBe(track.id);
-  expect(loop.b).toBeCloseTo(4.31);
-  vi.advanceTimersByTime(4100);
-  expect(media.play).toHaveBeenCalledTimes(2);
-  expect(el('.track-pulse').classList.contains('lit')).toBe(true);
-  media.currentTime = 4.32;
+  expect(media.paused).toBe(false);
+  expect(media.currentTime).toBeCloseTo(2.3);
+  expect(save.mock.calls[0][1]).toMatchObject({ video: track.id, a: 2.3, b: 4.2 });
+  media.currentTime = 2.32;
   vi.advanceTimersByTime(20);
-  expect(media.currentTime).toBeCloseTo(2.31);
+  expect(el('.track-pulse').classList.contains('lit')).toBe(true);
+  media.currentTime = 4.21;
+  vi.advanceTimersByTime(20);
+  expect(media.currentTime).toBeCloseTo(2.3);
+  expect(media.play).toHaveBeenCalledOnce();
   expect(media.paused).toBe(false);
   set('.track-wave input', '11');
   expect(el('#loop-full').getAttribute('aria-pressed')).toBe('true');

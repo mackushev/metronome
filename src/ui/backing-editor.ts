@@ -2,7 +2,7 @@ import { songId, type Song, type SongCloud } from '../songs/model';
 import type { Backing } from '../songs/backing';
 import { readMp3, type AudioTags } from '../songs/audio-tags';
 import { coverImage } from '../songs/cover';
-import { AudioError, authorizeDrive, cacheAudio, cachedAudio, uploadAudio } from '../songs/drive';
+import { AudioError, cacheAudio, cachedAudio, prepareAudioUpload } from '../songs/drive';
 
 interface Draft {
   track: Backing;
@@ -133,19 +133,19 @@ export function bindBackingEditor(dirty: () => void, suggest: () => void) {
     if (!drafts.length && !hadAudio) return;
     const { signal } = controller;
     const items = drafts;
-    const uploads = items.filter(d => !d.track.driveId && d.drive.checked);
-    const token = uploads.length ? await authorizeDrive(cloud, uid) : '';
+    const needsDrive = items.some(d => !d.track.driveId && d.drive.checked);
+    const upload = needsDrive ? await prepareAudioUpload(cloud, uid, signal) : undefined;
     signal.throwIfAborted();
     for (const item of items) {
       const { track, file, drive, label } = item;
       track.label = label.value.trim() || track.label;
       if (track.driveId) continue;
-      if (drive.checked) {
+      if (drive.checked && upload) {
         const blob = file ?? await cachedAudio(uid, track);
         if (!blob) throw new AudioError('Upload from the device where this audio was added.');
         progress('Uploading ' + track.label + ' to Google Drive…');
         const name = file?.name ?? track.label + (blob.type.includes('mpeg') ? '.mp3' : '.wav');
-        track.driveId = await uploadAudio(blob, name, token, cloud, signal);
+        track.driveId = await upload(blob, name);
         drive.disabled = true;
       }
       if (file) {

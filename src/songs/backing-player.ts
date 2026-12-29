@@ -1,4 +1,4 @@
-import { barBeat, beatAt, beatTime, snapTime, type Backing, type Mix } from './backing';
+import { barBeat, beatAt, beatTime, type Backing, type Mix } from './backing';
 import { clock } from './navigation';
 import { coverImage } from './cover';
 import type { SongLoop } from './model';
@@ -63,8 +63,6 @@ export function mountBacking(screen: HTMLElement, track: Backing, file: Blob, in
   let ready = false;
   let playing = false;
   let timer: number | undefined;
-  let countTimer: number | undefined;
-  let countEnd = 0;
   let saveTimer: number | undefined;
   let lastBeat: number | undefined;
   let lastLoop = '';
@@ -168,9 +166,8 @@ export function mountBacking(screen: HTMLElement, track: Backing, file: Blob, in
     if (lastLoop !== key) {
       lastLoop = key;
       draw();
-      if (countTimer === undefined) cancelClicks();
+      cancelClicks();
     }
-    const inCount = countTimer !== undefined && context;
     const text = clock(now) + ' / ' + clock(duration());
     if (text !== lastText) {
       time.textContent = text;
@@ -181,10 +178,9 @@ export function mountBacking(screen: HTMLElement, track: Backing, file: Blob, in
     }
     const beat = beatAt(mix, now);
     const index = Math.floor(beat + 0.00001);
-    const pulseIndex = inCount ? Math.floor((inCount.currentTime - countEnd) * speed() * mix.bpm / 60) : index;
-    const number = barBeat(mix, pulseIndex) + 1;
+    const number = barBeat(mix, index) + 1;
     if (pulse.textContent !== String(number)) pulse.textContent = String(number);
-    if (schedule && context && playing && !inCount && !audio.paused && !audio.seeking && audio.readyState >= 2) {
+    if (schedule && context && playing && !audio.paused && !audio.seeking && audio.readyState >= 2) {
       // Rebase on media time every tick. Never carry a forecast across a seek or a rate change.
       const next = lastBeat === undefined ? Math.ceil(beat - 0.045 * speed() * mix.bpm / 60) : lastBeat + 1;
       const when = beatTime(mix, next);
@@ -194,8 +190,7 @@ export function mountBacking(screen: HTMLElement, track: Backing, file: Blob, in
         lastBeat = delta < -0.05 ? Math.floor(beat) : next;
       }
     }
-    const phase = inCount ? (inCount.currentTime - countEnd) * speed() * mix.bpm / 60 : beat;
-    if ((inCount || (mix.flash && playing && !audio.paused)) && phase - Math.floor(phase) < 0.095 * mix.bpm * speed() / 60) {
+    if (mix.flash && playing && !audio.paused && beat - Math.floor(beat) < 0.095 * mix.bpm * speed() / 60) {
       flashUntil = performance.now() + 30;
     }
     pulse.classList.toggle('lit', performance.now() < flashUntil);
@@ -222,8 +217,7 @@ export function mountBacking(screen: HTMLElement, track: Backing, file: Blob, in
   window.addEventListener('pagehide', flush);
 
   function change(patch: Partial<Mix>) {
-    if (countTimer !== undefined) pause();
-    const timing = Object.keys(patch).some(k => !['audio', 'click', 'flash', 'snap', 'count'].includes(k));
+    const timing = Object.keys(patch).some(k => !['audio', 'click', 'flash'].includes(k));
     if (timing) cancelClicks();
     mix = { ...mix, ...patch };
     controls();
@@ -232,9 +226,8 @@ export function mountBacking(screen: HTMLElement, track: Backing, file: Blob, in
   }
 
   function pause() {
-    window.clearTimeout(countTimer);
     window.clearInterval(timer);
-    timer = countTimer = undefined;
+    timer = undefined;
     playing = false;
     audio.pause();
     cancelClicks();
@@ -244,17 +237,15 @@ export function mountBacking(screen: HTMLElement, track: Backing, file: Blob, in
   }
 
   function startAudio() {
-    countTimer = undefined;
     if (disposed || !playing) return;
     void audio.play().catch(error => {
       if (disposed || error?.name === 'AbortError') return;
       pause();
-      el('error').textContent = 'Could not start playback. Tap Play or try without count-in.';
+      el('error').textContent = 'Could not start playback. Tap Play to try again.';
     });
   }
 
-  function start(restart = false) {
-    if (restart && playing && mix.count) pause();
+  function start() {
     if (!ready || disposed || playing) return;
     if (!context) {
       context = new AudioContext();
@@ -267,14 +258,7 @@ export function mountBacking(screen: HTMLElement, track: Backing, file: Blob, in
     playing = true;
     play.textContent = 'Ⅱ';
     play.setAttribute('aria-label', 'Pause audio');
-    const count = mix.count * mix.beats;
-    if (count) {
-      const first = context.currentTime + 0.04;
-      const period = 60 / mix.bpm / speed();
-      for (let i = 0; i < count; i++) click(first + i * period, i % mix.beats === 0);
-      countEnd = first + count * period;
-      countTimer = window.setTimeout(startAudio, (countEnd - context.currentTime) * 1000);
-    } else startAudio();
+    startAudio();
     timer = window.setInterval(update, 20);
     events.state(1);
     update();
@@ -287,7 +271,7 @@ export function mountBacking(screen: HTMLElement, track: Backing, file: Blob, in
     const key = field.dataset.mix!;
     const handler = () => {
       if (!field.checkValidity() || !field.value) { controls(); return; }
-      change({ [key]: key === 'snap' ? field.value : Number(field.value) });
+      change({ [key]: Number(field.value) });
     };
     if (field.type === 'range') field.oninput = handler;
     else field.onchange = handler;
@@ -310,12 +294,9 @@ export function mountBacking(screen: HTMLElement, track: Backing, file: Blob, in
     events.ready();
     void decode();
   };
-  audio.onwaiting = audio.onseeking = () => {
-    // A seek to the beginning of a loop can complete during the count-in.
-    if (countTimer === undefined) cancelClicks();
-  };
+  audio.onwaiting = audio.onseeking = cancelClicks;
   audio.onseeked = () => { lastText = ''; update(); };
-  audio.onpause = () => { if (!audio.ended && audio.paused && playing && countTimer === undefined) pause(); };
+  audio.onpause = () => { if (!audio.ended && audio.paused && playing) pause(); };
   audio.onended = () => {
     if (disposed) return;
     if (events.loop()) {
@@ -337,17 +318,14 @@ export function mountBacking(screen: HTMLElement, track: Backing, file: Blob, in
     setPlaybackRate: rate => change({ speed: Math.round(rate * 100) }),
     playVideo: start, pauseVideo: pause,
     seekTo(seconds) {
-      if (countTimer !== undefined) pause();
       cancelClicks();
       audio.currentTime = seconds;
       lastText = '';
-      // Wait until seeked or the next tick to avoid an extra beat before a count-in.
       update(false);
     },
-    snap: value => snapTime(mix, value, duration()),
+    isAudio: true,
     applyMix(value) {
       if (saveTimer !== undefined || (Object.keys(mix) as (keyof Mix)[]).every(k => mix[k] === value[k])) return;
-      if (countTimer !== undefined) pause();
       cancelClicks();
       mix = { ...value };
       controls();

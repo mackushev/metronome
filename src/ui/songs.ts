@@ -52,6 +52,7 @@ export function bindSongs(log: PracticeLog, actions: {
   const page = document.scrollingElement ?? document.documentElement;
   const prompt = el('song-prompt');
   const search = document.querySelector<HTMLInputElement>('#song-search')!;
+  const media = el('song-media');
   const versions = el('song-version');
   const desktop = window.matchMedia?.('(min-width: 760px) and (hover: hover) and (pointer: fine)');
   const practiceStatus = el('practice-status');
@@ -205,6 +206,9 @@ export function bindSongs(log: PracticeLog, actions: {
     el('song-by').textContent = current?.artist ?? '';
     el('song-notes').textContent = current?.notes ?? '';
     el('song-metronome').title = current ? 'Open metronome at ' + current.bpm + ' BPM' : '';
+    const sources = current && !editing ? [...current.videos, ...(current.extensions?.audio ?? [])] : [];
+    media.hidden = !sources.length;
+    versions.hidden = sources.length < 2;
     versions.replaceChildren();
     renderList();
     renderStatus();
@@ -217,14 +221,10 @@ export function bindSongs(log: PracticeLog, actions: {
     migrateLoops(current);
     if (opening) {
       page.scrollTop = 0;
-      back.focus({ preventScroll: true });
+      (media.hidden ? back : el('player-back')).focus({ preventScroll: true });
     }
-    const { videos, primary, extensions } = current;
-    const audio = extensions?.audio ?? [];
-    const sources = [...videos, ...audio];
-    el('song-media').hidden = !sources.length;
-    versions.hidden = sources.length < 2;
     if (!sources.length) return;
+    const { videos, primary, extensions } = current;
     const main = sources.findIndex(item => item.id === extensions?.mainAudio);
     let active = main < 0 ? primary : main;
     if (!versions.hidden) {

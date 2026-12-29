@@ -3,6 +3,8 @@ import type { SongCloud } from './model';
 
 const host = 'https://www.googleapis.com';
 const uploadPath = '/upload/drive/v3/files';
+const folderType = 'application/vnd.google-apps.folder';
+const folderTag = 'metronome-audio';
 const cacheName = 'metronome-audio-v1';
 
 export class AudioError extends Error {}
@@ -50,13 +52,50 @@ async function driveRequest(url: URL, token: string, cloud: SongCloud, options: 
   throw new AudioError('Google Drive request failed (' + response.status + '). Retry or use this device only.');
 }
 
-export async function uploadAudio(file: Blob, name: string, token: string, cloud: SongCloud, signal: AbortSignal) {
+async function audioFolder(token: string, cloud: SongCloud, signal: AbortSignal): Promise<string> {
+  // Match our private marker across devices and renames, never a folder by name alone.
+  const search = new URL('/drive/v3/files', host);
+  search.searchParams.set('q', `trashed = false and 'me' in owners and mimeType = '${folderType}'` +
+    ` and appProperties has { key='purpose' and value='${folderTag}' }`);
+  search.searchParams.set('fields', 'nextPageToken,files(id,shared)');
+  search.searchParams.set('spaces', 'drive');
+  search.searchParams.set('orderBy', 'createdTime');
+  while (true) {
+    const page = await (await driveRequest(search, token, cloud, { signal })).json();
+    if (!Array.isArray(page?.files)) throw new AudioError('Could not locate the Metronome folder.');
+    for (const folder of page.files) {
+      if (folder?.shared === false && typeof folder.id === 'string' && driveId.test(folder.id)) return folder.id;
+    }
+    if (!page.nextPageToken) break;
+    search.searchParams.set('pageToken', page.nextPageToken);
+  }
+  const response = await driveRequest(new URL('/drive/v3/files?fields=id', host), token, cloud, {
+    method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'Metronome', mimeType: folderType, appProperties: { purpose: folderTag } }),
+  });
+  const folder = await response.json();
+  if (typeof folder?.id !== 'string' || !driveId.test(folder.id)) throw new AudioError('Missing Drive folder ID.');
+  return folder.id;
+}
+
+// Scope the folder lookup to one save, including songs with several new tracks.
+export async function prepareAudioUpload(cloud: SongCloud, uid: string, signal: AbortSignal) {
+  const token = await authorizeDrive(cloud, uid);
+  signal.throwIfAborted();
+  let folder: Promise<string> | undefined;
+  return async (file: Blob, name: string) => {
+    folder ??= audioFolder(token, cloud, signal);
+    return uploadAudio(file, name, await folder, token, cloud, signal);
+  };
+}
+
+async function uploadAudio(file: Blob, name: string, folder: string, token: string, cloud: SongCloud, signal: AbortSignal) {
   const type = /\.mp3$/i.test(name) ? 'audio/mpeg' : 'audio/wav';
   const start = await driveRequest(new URL(uploadPath + '?uploadType=resumable&fields=id', host), token, cloud, {
     method: 'POST', signal,
     headers: { 'Content-Type': 'application/json', 'X-Upload-Content-Type': type,
       'X-Upload-Content-Length': String(file.size) },
-    body: JSON.stringify({ name: 'Metronome — ' + name, mimeType: type }),
+    body: JSON.stringify({ name: 'Metronome — ' + name, mimeType: type, parents: [folder] }),
   });
   const session = new URL(start.headers.get('Location') || 'about:blank');
   if (session.origin !== host || session.pathname !== uploadPath || session.username || session.password) {

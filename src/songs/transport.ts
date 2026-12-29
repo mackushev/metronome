@@ -3,8 +3,8 @@ import { bindLoops, tenth, type LoopActions } from './loops';
 export interface VideoTransport {
   getCurrentTime(): number;
   getDuration(): number;
-  snap?(seconds: number): number;
-  playVideo(restart?: boolean): void;
+  readonly isAudio?: boolean;
+  playVideo(): void;
   pauseVideo(): void;
   seekTo(seconds: number, allowSeekAhead: boolean): void;
 }
@@ -19,8 +19,7 @@ export function bindTransport(actions: LoopActions) {
   let timer: number | undefined;
   let duration = 0;
   const loops = bindLoops({
-    position, seekTo, snap: seconds => player?.snap?.(seconds) ?? tenth(seconds),
-    play: restart => player?.snap ? player.playVideo(restart) : player?.playVideo(),
+    position, seekTo, play: () => player?.playVideo(),
   }, actions);
   let pending: { target: number; from: number; until: number } | undefined;
 
@@ -66,7 +65,7 @@ export function bindTransport(actions: LoopActions) {
     window.clearInterval(timer);
     playing = code === 1;
     play.textContent = playing ? 'Ⅱ' : '▶';
-    play.setAttribute('aria-label', (playing ? 'Pause ' : 'Play ') + (player?.snap ? 'audio' : 'video'));
+    play.setAttribute('aria-label', (playing ? 'Pause ' : 'Play ') + (player?.isAudio ? 'audio' : 'video'));
     // YouTube can signal ENDED before the poll at the last frame.
     if (code === 0 && loops.active) {
       seekTo(loops.active.a);
@@ -74,7 +73,7 @@ export function bindTransport(actions: LoopActions) {
       return;
     }
     tick();
-    if (playing) timer = window.setInterval(tick, player?.snap ? 15 : 50);
+    if (playing) timer = window.setInterval(tick, player?.isAudio ? 15 : 50);
   }
 
   function toggle() {

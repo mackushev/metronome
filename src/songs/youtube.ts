@@ -157,7 +157,6 @@ export function bindPlayer(onPlay: () => void, actions: LoopActions) {
     speed.min = '50';
     screen.classList.add('has-audio');
     screen.textContent = 'Opening audio…';
-    layout.showVideo();
     function load(blob: Blob) {
       if (current !== generation) return;
       audio = mountBacking(screen, track, blob, pendingMix ?? mix, {
@@ -178,7 +177,6 @@ export function bindPlayer(onPlay: () => void, actions: LoopActions) {
           clear();
           screen.classList.add('has-audio');
           screen.textContent = message;
-          layout.showVideo();
         },
       }, cover);
       player = audio;
@@ -213,7 +211,6 @@ export function bindPlayer(onPlay: () => void, actions: LoopActions) {
     clear();
     const current = generation;
     screen.textContent = 'Loading YouTube…';
-    layout.showVideo();
     function fail(message: string) {
       if (current !== generation) return;
       clear();

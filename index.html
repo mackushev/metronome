@@ -176,6 +176,142 @@
         <small>Use Chrome and connect both devices to the same Wi-Fi. Guest networks may block discovery. Closing this test disconnects the TV.</small>
       </dialog>
       <main id="library" hidden>
+        <div id="song-media" hidden>
+          <template id="backing-template">
+            <section class="backing" aria-label="Backing track">
+              <div class="track-header">
+                <div class="track-info">
+                  <strong class="track-title"></strong>
+                  <small class="track-album"></small>
+                </div>
+                <span class="track-cache"></span>
+              </div>
+              <div class="track-wave">
+                <canvas aria-hidden="true"></canvas>
+                <span class="track-head"></span>
+                <input type="range" min="0" step="0.001" value="0" aria-label="Seek in backing track" />
+              </div>
+              <div class="track-transport">
+                <button class="track-play song-primary" type="button" aria-label="Play audio">▶</button>
+                <span class="track-time"></span>
+                <span class="track-pulse" aria-label="Beat"></span>
+                <button class="track-click" type="button" aria-pressed="false">Click</button>
+                <button class="track-flash" type="button" aria-pressed="false">Flash</button>
+              </div>
+              <div class="track-mix">
+                <label>Track <input type="range" min="0" max="100" data-mix="audio" /></label>
+                <label>Click <input type="range" min="0" max="100" data-mix="click" /></label>
+              </div>
+              <div class="track-grid">
+                <label>BPM<input type="number" min="20" max="300" step="0.01" data-mix="bpm" /></label>
+                <label>Beats<input type="number" min="1" max="16" data-mix="beats" /></label>
+                <label>Unit<select data-mix="unit"><option>2</option><option>4</option><option>8</option><option>16</option></select></label>
+              </div>
+              <div class="track-anchor">
+                <button type="button" class="track-set">Set beat 1 here</button>
+                <button type="button" data-shift="-0.01" aria-label="Grid 10 milliseconds earlier">−10 ms</button>
+                <span class="track-offset"></span>
+                <button type="button" data-shift="0.01" aria-label="Grid 10 milliseconds later">+10 ms</button>
+              </div>
+              <small class="track-error" role="status"></small>
+            </section>
+          </template>
+          <div id="song-player">
+            <div id="song-screen"></div>
+            <div class="song-speed-control">
+              <button type="button" id="player-back" title="All songs" aria-label="All songs">←</button>
+              <button type="button" id="song-faster" aria-label="Increase speed by 5%" disabled>+5%</button>
+              <input id="song-speed" type="range" min="70" max="110" step="5" value="100"
+                aria-label="Playback speed" aria-orientation="vertical" aria-valuetext="100%" aria-describedby="song-speed-note" disabled />
+              <button type="button" id="song-slower" aria-label="Decrease speed by 5%" disabled>−5%</button>
+              <output id="song-speed-value" for="song-speed">100%</output>
+              <button type="button" id="song-speed-reset" aria-label="Reset speed to 100%" title="Reset speed to 100%" disabled>↺</button>
+              <button type="button" id="song-tools-toggle" aria-label="Navigation and loops" title="Navigation and loops"
+                aria-expanded="false" aria-haspopup="dialog" aria-controls="song-tools">
+                <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+                </svg>
+              </button>
+              <div id="song-cue" hidden>
+                <span id="cue-now"></span><span id="cue-next"></span><span id="cue-time"></span>
+              </div>
+              <div id="song-tools" role="dialog" aria-labelledby="song-tools-title" hidden>
+                <div class="song-bar">
+                  <strong id="song-tools-title" tabindex="0" title="Drag or use arrow keys to move · Home to reset">
+                    <svg viewBox="0 0 12 20" width="12" height="20" fill="currentColor" aria-hidden="true">
+                      <circle cx="3" cy="4" r="1.5"/><circle cx="9" cy="4" r="1.5"/>
+                      <circle cx="3" cy="10" r="1.5"/><circle cx="9" cy="10" r="1.5"/>
+                      <circle cx="3" cy="16" r="1.5"/><circle cx="9" cy="16" r="1.5"/>
+                    </svg>
+                    Navigation
+                  </strong>
+                  <button id="song-tools-close" type="button" aria-label="Close playback controls">✕</button>
+                </div>
+                <div id="nav-overview">
+                  <div id="nav-caption">
+                    <span id="nav-time">0:00.0</span>
+                    <button id="nav-follow" type="button" hidden>Follow playback</button>
+                    <span id="nav-total">–</span>
+                  </div>
+                  <div id="nav-track" aria-hidden="true">
+                    <div id="nav-marks"></div>
+                    <span id="nav-range" hidden></span>
+                    <span id="nav-head"></span>
+                  </div>
+                </div>
+                <div id="song-steps" role="group" aria-label="Playback position">
+                  <button type="button" data-seek="-1" disabled>−1s</button>
+                  <button type="button" data-seek="-0.1" disabled>−0.1s</button>
+                  <button type="button" id="song-play" aria-label="Play video" disabled>▶</button>
+                  <button type="button" data-seek="0.1" disabled>+0.1s</button>
+                  <button type="button" data-seek="1" disabled>+1s</button>
+                </div>
+                <div id="song-loop" role="group" aria-label="Repeat a section">
+                  <button type="button" id="loop-mark" class="song-primary" disabled>Start loop</button>
+                  <button type="button" id="loop-full" aria-pressed="true" disabled>Full song</button>
+                </div>
+                <small id="loop-status" role="status"></small>
+                <div id="loop-trim" hidden>
+                  <div role="group" aria-label="Adjust loop start by 0.1 seconds">
+                    <button type="button" id="loop-a-minus" aria-label="Start 0.1 seconds earlier">−</button>
+                    <span>A <span id="loop-a"></span></span>
+                    <button type="button" id="loop-a-plus" aria-label="Start 0.1 seconds later">+</button>
+                  </div>
+                  <div role="group" aria-label="Adjust loop end by 0.1 seconds">
+                    <button type="button" id="loop-b-minus" aria-label="End 0.1 seconds earlier">−</button>
+                    <span>B <span id="loop-b"></span></span>
+                    <button type="button" id="loop-b-plus" aria-label="End 0.1 seconds later">+</button>
+                  </div>
+                </div>
+                <div id="loop-actions" hidden>
+                  <button type="button" id="loop-edit">✎ Name</button>
+                  <button type="button" id="loop-groove">+ Groove</button>
+                  <button type="button" id="loop-delete">Delete</button>
+                </div>
+                <div id="chapter-import" hidden>
+                  <details id="chapter-paste">
+                    <summary>Paste timestamps</summary>
+                    <div id="chapter-help">
+                      <span>ChatGPT receives this video link. Paste its reply below.</span>
+                      <button type="button" id="chapter-copy">Copy prompt</button>
+                    </div>
+                    <textarea id="chapter-prompt" aria-label="Prompt to copy into ChatGPT" rows="4" readonly hidden></textarea>
+                    <textarea id="chapter-lines" rows="5" maxlength="16000" aria-label="One time and name per line"
+                      placeholder="0:00 Intro&#10;0:32 Verse&#10;1:04 Chorus"></textarea>
+                    <small id="chapter-preview" role="status"></small>
+                    <button type="button" id="chapter-add" disabled>Add to My loops</button>
+                  </details>
+                  <a id="chapter-gpt" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer"
+                    title="Open ChatGPT with this YouTube link and a request for timestamps">Ask ChatGPT ↗</a>
+                </div>
+                <small id="nav-message" role="status"></small>
+                <div id="loop-list" role="group" aria-label="YouTube chapters and saved loops" hidden></div>
+              </div>
+            </div>
+          </div>
+          <div id="song-version" role="group" aria-label="Song version" hidden></div>
+          <small id="song-speed-note" role="status"></small>
+        </div>
         <div class="song-bar">
           <button type="button" id="song-back" hidden>← All songs</button>
           <h1 id="library-heading">Songs</h1>
@@ -227,151 +363,6 @@
                 <div id="song-by"></div>
               </div>
               <button id="song-metronome" type="button">Metronome →</button>
-            </div>
-            <div id="song-media">
-              <div id="song-version" role="group" aria-label="YouTube version" hidden></div>
-              <template id="backing-template">
-                <section class="backing" aria-label="Backing track">
-                  <div class="track-header">
-                    <div class="track-info">
-                      <strong class="track-title"></strong>
-                      <small class="track-album"></small>
-                    </div>
-                    <span class="track-cache"></span>
-                  </div>
-                  <div class="track-wave">
-                    <canvas aria-hidden="true"></canvas>
-                    <span class="track-head"></span>
-                    <input type="range" min="0" step="0.001" value="0" aria-label="Seek in backing track" />
-                  </div>
-                  <div class="track-transport">
-                    <button class="track-play song-primary" type="button" aria-label="Play audio">▶</button>
-                    <span class="track-time"></span>
-                    <span class="track-pulse" aria-label="Beat"></span>
-                    <button class="track-click" type="button" aria-pressed="false">Click</button>
-                    <button class="track-flash" type="button" aria-pressed="false">Flash</button>
-                  </div>
-                  <div class="track-mix">
-                    <label>Track <input type="range" min="0" max="100" data-mix="audio" /></label>
-                    <label>Click <input type="range" min="0" max="100" data-mix="click" /></label>
-                  </div>
-                  <div class="track-grid">
-                    <label>BPM<input type="number" min="20" max="300" step="0.01" data-mix="bpm" /></label>
-                    <label>Beats<input type="number" min="1" max="16" data-mix="beats" /></label>
-                    <label>Unit<select data-mix="unit"><option>2</option><option>4</option><option>8</option><option>16</option></select></label>
-                    <label>Snap<select data-mix="snap"><option value="off">Off</option><option value="beat">Beat</option><option value="bar">Bar</option></select></label>
-                    <label>Count-in<select data-mix="count"><option value="0">Off</option><option value="1">1 bar</option><option value="2">2 bars</option></select></label>
-                  </div>
-                  <div class="track-anchor">
-                    <button type="button" class="track-set">Set beat 1 here</button>
-                    <button type="button" data-shift="-0.01" aria-label="Grid 10 milliseconds earlier">−10 ms</button>
-                    <span class="track-offset"></span>
-                    <button type="button" data-shift="0.01" aria-label="Grid 10 milliseconds later">+10 ms</button>
-                  </div>
-                  <small class="track-error" role="status"></small>
-                </section>
-              </template>
-              <div id="song-player">
-                <div id="song-screen"></div>
-                <div class="song-speed-control">
-                  <button type="button" id="player-back" title="All songs" aria-label="All songs" hidden>←</button>
-                  <label for="song-speed">Speed</label>
-                  <button type="button" id="song-slower" aria-label="Decrease speed by 5%" disabled>−5%</button>
-                  <input id="song-speed" type="range" min="70" max="110" step="5" value="100"
-                    aria-valuetext="100%" aria-describedby="song-speed-note" disabled />
-                  <button type="button" id="song-faster" aria-label="Increase speed by 5%" disabled>+5%</button>
-                  <output id="song-speed-value" for="song-speed">100%</output>
-                  <button type="button" id="song-speed-reset" aria-label="Reset speed to 100%" title="Reset speed to 100%" disabled>↺</button>
-                  <button type="button" id="player-size" title="Expand video" aria-label="Expand video" aria-pressed="false">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                      <path class="expand" d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/>
-                      <path class="shrink" d="M9 3v6H3m18 0h-6V3M3 15h6v6m6 0v-6h6"/>
-                    </svg>
-                  </button>
-                  <button type="button" id="song-tools-toggle" aria-label="Navigation and loops" title="Navigation and loops"
-                    aria-expanded="false" aria-haspopup="dialog" aria-controls="song-tools">
-                    <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
-                      <path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-                    </svg>
-                  </button>
-                  <div id="song-cue" hidden>
-                    <span id="cue-now"></span><span id="cue-next"></span><span id="cue-time"></span>
-                  </div>
-                  <div id="song-tools" role="dialog" aria-labelledby="song-tools-title" hidden>
-                    <div class="song-bar">
-                      <strong id="song-tools-title" tabindex="0" title="Drag or use arrow keys to move · Home to reset">
-                        <svg viewBox="0 0 12 20" width="12" height="20" fill="currentColor" aria-hidden="true">
-                          <circle cx="3" cy="4" r="1.5"/><circle cx="9" cy="4" r="1.5"/>
-                          <circle cx="3" cy="10" r="1.5"/><circle cx="9" cy="10" r="1.5"/>
-                          <circle cx="3" cy="16" r="1.5"/><circle cx="9" cy="16" r="1.5"/>
-                        </svg>
-                        Navigation
-                      </strong>
-                      <button id="song-tools-close" type="button" aria-label="Close playback controls">✕</button>
-                    </div>
-                    <div id="nav-overview">
-                      <div id="nav-caption">
-                        <span id="nav-time">0:00.0</span>
-                        <button id="nav-follow" type="button" hidden>Follow playback</button>
-                        <span id="nav-total">–</span>
-                      </div>
-                      <div id="nav-track" aria-hidden="true">
-                        <div id="nav-marks"></div>
-                        <span id="nav-range" hidden></span>
-                        <span id="nav-head"></span>
-                      </div>
-                    </div>
-                    <div id="song-steps" role="group" aria-label="Playback position">
-                      <button type="button" data-seek="-1" disabled>−1s</button>
-                      <button type="button" data-seek="-0.1" disabled>−0.1s</button>
-                      <button type="button" id="song-play" aria-label="Play video" disabled>▶</button>
-                      <button type="button" data-seek="0.1" disabled>+0.1s</button>
-                      <button type="button" data-seek="1" disabled>+1s</button>
-                    </div>
-                    <div id="song-loop" role="group" aria-label="Repeat a section">
-                      <button type="button" id="loop-mark" class="song-primary" disabled>Start loop</button>
-                      <button type="button" id="loop-full" aria-pressed="true" disabled>Full song</button>
-                    </div>
-                    <small id="loop-status" role="status"></small>
-                    <div id="loop-trim" hidden>
-                      <div role="group" aria-label="Adjust loop start by 0.1 seconds">
-                        <button type="button" id="loop-a-minus" aria-label="Start 0.1 seconds earlier">−</button>
-                        <span>A <span id="loop-a"></span></span>
-                        <button type="button" id="loop-a-plus" aria-label="Start 0.1 seconds later">+</button>
-                      </div>
-                      <div role="group" aria-label="Adjust loop end by 0.1 seconds">
-                        <button type="button" id="loop-b-minus" aria-label="End 0.1 seconds earlier">−</button>
-                        <span>B <span id="loop-b"></span></span>
-                        <button type="button" id="loop-b-plus" aria-label="End 0.1 seconds later">+</button>
-                      </div>
-                    </div>
-                    <div id="loop-actions" hidden>
-                      <button type="button" id="loop-edit">✎ Name</button>
-                      <button type="button" id="loop-groove">+ Groove</button>
-                      <button type="button" id="loop-delete">Delete</button>
-                    </div>
-                    <div id="chapter-import" hidden>
-                      <details id="chapter-paste">
-                        <summary>Paste timestamps</summary>
-                        <div id="chapter-help">
-                          <span>ChatGPT receives this video link. Paste its reply below.</span>
-                          <button type="button" id="chapter-copy">Copy prompt</button>
-                        </div>
-                        <textarea id="chapter-prompt" aria-label="Prompt to copy into ChatGPT" rows="4" readonly hidden></textarea>
-                        <textarea id="chapter-lines" rows="5" maxlength="16000" aria-label="One time and name per line"
-                          placeholder="0:00 Intro&#10;0:32 Verse&#10;1:04 Chorus"></textarea>
-                        <small id="chapter-preview" role="status"></small>
-                        <button type="button" id="chapter-add" disabled>Add to My loops</button>
-                      </details>
-                      <a id="chapter-gpt" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer"
-                        title="Open ChatGPT with this YouTube link and a request for timestamps">Ask ChatGPT ↗</a>
-                    </div>
-                    <small id="nav-message" role="status"></small>
-                    <div id="loop-list" role="group" aria-label="YouTube chapters and saved loops" hidden></div>
-                  </div>
-                </div>
-              </div>
-              <small id="song-speed-note" role="status"></small>
             </div>
             <section id="song-grooves" aria-labelledby="grooves-heading">
               <div class="song-bar">
@@ -425,7 +416,7 @@
                 <button id="backing-add" type="button">+ Audio</button>
                 <input id="backing-file" type="file" accept=".mp3,.wav,audio/mpeg,audio/wav" multiple hidden />
               </div>
-              <small>Drop MP3 or WAV here. Uncheck Drive to keep audio in this browser only. Song details and cover thumbnails sync with your library.</small>
+              <small>Drop MP3 or WAV here. Drive saves files in the Metronome folder. Uncheck for this browser only. Song details and cover thumbnails sync with your library.</small>
               <div id="backing-list"></div>
               <small id="backing-note" role="status"></small>
             </div>

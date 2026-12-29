@@ -67,11 +67,10 @@ The order syncs through `users/{uid}/settings/songOrder`. If Firestore
 denies access, the browser keeps a local copy. After publishing the rules,
 reload the page and move a song to sync that order.
 
-Wide screens open the video above the page header. The speed controls sit
-below the video or along its right edge, whichever leaves more room for a
-16:9 frame. Use the resize button next to **☰** to switch layouts without
-restarting playback. With the speed controls on the right, scroll down
-to switch between versions directly below the video, above the page header.
+Videos and backing tracks share a player above the page header, with a
+vertical speed slider on the right. When a song has multiple versions,
+use the buttons directly below the player to switch without losing your
+scroll position.
 
 Drag **Speed** or use **−5%** and **+5%** between 70% and 110%. Use **↺** to return to 100%.
 If YouTube rounds or declines a speed, the slider shows the confirmed
@@ -147,8 +146,11 @@ local audio. The list and audio player use the main YouTube thumbnail
 when no audio version has artwork. To refresh older tracks, open the song
 in Studio in a browser with a cached copy and save it.
 
-Leave **Drive** checked to upload a private copy to your Google Drive on
-**Save song**. Use the same Google account on the other device and choose
+Leave **Drive** checked to upload a private copy when you select **Save song**.
+The app creates a **Metronome** folder in My Drive on the first upload.
+It reuses the folder even if renamed, as long as it remains private.
+Existing files stay where they are and continue to load by ID.
+Use the same Google account on the other device and choose
 **Load from Google Drive** once per browser. The browser caches the file
 for offline playback. Uncheck **Drive** before saving for local playback
 only. You can enable it later in Studio in the original browser. Keep your
@@ -162,9 +164,8 @@ leaves its Drive file intact.
 2. Toggle **Click** or **Flash** and adjust the track and click levels.
    Change speed from 50% to 110% in 5% steps. The click follows playback
    speed and the player requests pitch preservation from the browser.
-3. Use **☰ → Start loop** and **End loop**. **Snap** rounds new boundaries
-   to a beat or bar. **Count-in** plays one or two bars before starting
-   playback or activating a loop. Repetitions continue without a count-in.
+3. Use **☰ → Start loop** and **End loop**. Playback starts immediately.
+   Loop boundaries follow the positions you mark, to the nearest 0.1 second.
 
 The song's Firestore `extensions` map holds version labels, file references
 and per-version settings. Audio goes directly between the browser and Drive.
