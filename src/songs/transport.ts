@@ -3,7 +3,8 @@ import { bindLoops, tenth, type LoopActions } from './loops';
 export interface VideoTransport {
   getCurrentTime(): number;
   getDuration(): number;
-  playVideo(): void;
+  snap?(seconds: number): number;
+  playVideo(restart?: boolean): void;
   pauseVideo(): void;
   seekTo(seconds: number, allowSeekAhead: boolean): void;
 }
@@ -17,7 +18,10 @@ export function bindTransport(actions: LoopActions) {
   let playing = false;
   let timer: number | undefined;
   let duration = 0;
-  const loops = bindLoops({ position, seekTo, play: () => player?.playVideo() }, actions);
+  const loops = bindLoops({
+    position, seekTo, snap: seconds => player?.snap?.(seconds) ?? tenth(seconds),
+    play: restart => player?.snap ? player.playVideo(restart) : player?.playVideo(),
+  }, actions);
   let pending: { target: number; from: number; until: number } | undefined;
 
   function position() {
@@ -62,7 +66,7 @@ export function bindTransport(actions: LoopActions) {
     window.clearInterval(timer);
     playing = code === 1;
     play.textContent = playing ? 'Ⅱ' : '▶';
-    play.setAttribute('aria-label', playing ? 'Pause video' : 'Play video');
+    play.setAttribute('aria-label', (playing ? 'Pause ' : 'Play ') + (player?.snap ? 'audio' : 'video'));
     // YouTube can signal ENDED before the poll at the last frame.
     if (code === 0 && loops.active) {
       seekTo(loops.active.a);
@@ -70,7 +74,7 @@ export function bindTransport(actions: LoopActions) {
       return;
     }
     tick();
-    if (playing) timer = window.setInterval(tick, 50);
+    if (playing) timer = window.setInterval(tick, player?.snap ? 15 : 50);
   }
 
   function toggle() {
@@ -98,6 +102,12 @@ export function bindTransport(actions: LoopActions) {
   }
 
   return {
+    seek(seconds: number) {
+      const loop = loops.active;
+      if (loop && (seconds < loop.a || seconds >= loop.b)) loops.full();
+      seekTo(seconds);
+    },
+    loop: () => loops.active,
     attach, state, toggle, syncLoops: loops.sync, setChapters: loops.setChapters,
     followPlayback: loops.followPlayback,
     rate(speed: number) { loops.update(position(), speed); },

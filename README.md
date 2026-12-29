@@ -17,7 +17,7 @@ Use the top navigation to switch modes. Open Studio from Songs on a computer.
 | **Metronome** | `/` (default) | Classic metronome with beats, subdivisions, accents, and a beat bar |
 | **Exercises** | `/exercises` | Sheet-music practice view with auto-advance and filtering by page/topic |
 | **Polyrhythm** | `/polyrhythm` | Two independent pulse streams (A : B) sharing one cycle on the circle |
-| **Songs** | `/songs` | Search, loop a video section or open the metronome at the song tempo |
+| **Songs** | `/songs` | Practice with a video or backing track, loop a section or open the metronome at the song tempo |
 | **Studio** | `/studio` | Create, edit and delete song cards on a computer |
 
 ### Song library
@@ -39,7 +39,7 @@ enter a title. Valid tempos are 20–300 BPM and meters are 1–16 beats over
 2, 4, 8 or 16. Each click is one beat of the indicated unit.
 
 Firestore stores one document per song at
-`users/{uid}/songs/{songId}` with video IDs and labels. Media stays on
+`users/{uid}/songs/{songId}` with video IDs and labels. Videos stay on
 YouTube. Selecting a video loads its embedded player over the network.
 
 Drag the dotted handle on the right of a song in **Songs** or **Studio**
@@ -93,13 +93,20 @@ such as `0:32 Verse` or `1:02:15.5 Outro`. Start playback once if the duration
 is unknown. **Add to My loops** saves the sections for this video in one update,
 skipping existing ranges. The last section ends at the end of the video.
 
-Loops sync with the song in Firestore. Each YouTube version has its own
-list. Reopening a video always starts in **Full song** mode.
+**Ask ChatGPT ↗** opens a new tab with the selected YouTube URL and a request
+for verified chapter times. This shares the link with ChatGPT, including for
+unlisted videos. Song notes, loop names and account details stay out of the
+prompt. If the chat opens empty, use **Copy prompt**. ChatGPT may need a
+screenshot of the chapters. Paste the reply into the open timestamp field,
+check the times and choose **Add to My loops**.
+
+Loops sync with the song in Firestore. Each audio or video version has its
+own list. Reopening a song always starts in **Full song** mode.
 
 Under **Groove Scribe**, use **+ Add links** to paste one or more
 **gscribe.com/share/** or **mikeslessons.com/groove/** links, one per line. Use **+ Groove** on a
 loop to attach a single link, and **✎** to change or unlink it. Opening
-a groove pauses YouTube and launches a separate window (or a browser tab).
+a groove pauses playback and launches a separate window (or a browser tab).
 Close it to return to the same loop and press play to resume.
 
 On phones, you can manage loops and grooves. Song metadata stays in desktop Studio.
@@ -109,6 +116,45 @@ scroll position. **Metronome →** opens the main metronome at the saved
 song BPM with playback stopped.
 Your meter, trainer, accents and subdivisions stay unchanged. Enter **Stage**
 from the metronome.
+
+### Practice with a backing track
+
+In desktop Studio choose **+ Audio** or drop MP3 or WAV files onto **Backing
+tracks**. Each file becomes a version of the song. Choose **Main** to set
+the default. In Songs, switching versions stops the previous player.
+
+Studio reads MP3 tags in the browser. The first file suggests a title,
+artist and BPM for new songs. Saved fields and manual edits stay intact.
+The album name and a small JPEG cover sync with the song, including for
+local audio. The list and audio player use the main YouTube thumbnail
+when no audio version has artwork. To refresh older tracks, open the song
+in Studio in a browser with a cached copy and save it.
+
+Leave **Drive** checked to upload a private copy to your Google Drive on
+**Save song**. Use the same Google account on the other device and choose
+**Load from Google Drive** once per browser. The browser caches the file
+for offline playback. Uncheck **Drive** before saving for local playback
+only. You can enable it later in Studio in the original browser. Keep your
+originals as clearing site data or browser storage eviction removes the
+cache. Signing out leaves cached files on the device. Unlinking a version
+leaves its Drive file intact.
+
+1. Seek on the waveform to the first beat of any bar. Use **Set beat 1 here**
+   to align the grid. Set the original BPM and meter. Use **±10 ms** to nudge
+   the grid. This version assumes a constant tempo.
+2. Toggle **Click** or **Flash** and adjust the track and click levels.
+   Change speed from 50% to 110% in 5% steps. The click follows playback
+   speed and the player requests pitch preservation from the browser.
+3. Use **☰ → Start loop** and **End loop**. **Snap** rounds new boundaries
+   to a beat or bar. **Count-in** plays one or two bars before starting
+   playback or activating a loop. Repetitions continue without a count-in.
+
+The song's Firestore `extensions` map holds version labels, file references
+and per-version settings. Audio goes directly between the browser and Drive.
+To enable cloud copies, turn on the [Google Drive API](https://console.cloud.google.com/apis/library/drive.googleapis.com)
+in the Firebase project's Google Cloud console. The app asks for
+[`drive.file` access](https://developers.google.com/workspace/drive/api/guides/api-specific-auth)
+on the first transfer. The access token stays in memory.
 
 ### Import a YouTube playlist
 
@@ -271,7 +317,7 @@ Pushes to `main` are deployed to GitHub Pages automatically
 
 **Upgrading an existing project:** publish the updated [firestore.rules](firestore.rules)
 before deploying Songs. Older rules may deny the song collection or reject
-the optional `loops` and `grooves` maps or the private song order document.
+the optional `loops`, `grooves` and `extensions` maps or the private song order document.
 Existing session records need no migration.
 
 ### Adding private features without changing Firestore rules

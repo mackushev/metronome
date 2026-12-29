@@ -1,3 +1,6 @@
+import { initialMix, type Backing } from '../songs/backing';
+import { coverImage, mainBacking, songCover } from '../songs/cover';
+import { AudioError } from '../songs/drive';
 import type { PracticeLog } from '../practice/log';
 import type { AppMode } from '../state';
 import { newPracticeId, songId, tempo, type Song, type PracticePatch, type SongLoop } from '../songs/model';
@@ -78,6 +81,7 @@ export function bindSongs(log: PracticeLog, actions: {
   let songs = new Map<string, Song>();
   let selected: string | null = null;
   let current: Song | undefined;
+  let playingAudio: string | undefined;
   let creating = false;
   let loaded = false;
   let cached = false;
@@ -161,7 +165,9 @@ export function bindSongs(log: PracticeLog, actions: {
       const title = document.createElement('strong');
       title.textContent = song.title;
       const subtitle = document.createElement('span');
-      subtitle.textContent = [song.artist, tempo(song)].filter(Boolean).join(' · ');
+      subtitle.textContent = [song.artist, mainBacking(song)?.album, tempo(song)].filter(Boolean).join(' · ');
+      const cover = songCover(song);
+      if (cover) row.append(coverImage(cover));
       row.append(title, subtitle);
       row.onclick = () => {
         if ((id === selected && !changed) || !editor.canLeave()) return;
@@ -181,6 +187,7 @@ export function bindSongs(log: PracticeLog, actions: {
 
   function select(id: string | null, create = false) {
     player.clear();
+    playingAudio = undefined;
     grooves.clear();
     practiceStatus.textContent = '';
     editor.close();
@@ -202,7 +209,7 @@ export function bindSongs(log: PracticeLog, actions: {
     renderList();
     renderStatus();
     if (editing) {
-      if (current || creating) editor.open(current, !songs.size);
+      if (current || creating) editor.open(current, !songs.size, uid ?? undefined);
       return;
     }
     if (!current) return;
@@ -212,36 +219,54 @@ export function bindSongs(log: PracticeLog, actions: {
       page.scrollTop = 0;
       back.focus({ preventScroll: true });
     }
-    el('song-media').hidden = !current.videos.length;
-    const { videos, primary } = current;
-    versions.hidden = videos.length < 2;
-    if (!videos.length) return;
-    if (!versions.hidden) renderVersions(videos, primary);
-    void player.show(videos[primary].id);
+    const { videos, primary, extensions } = current;
+    const audio = extensions?.audio ?? [];
+    const sources = [...videos, ...audio];
+    el('song-media').hidden = !sources.length;
+    versions.hidden = sources.length < 2;
+    if (!sources.length) return;
+    const main = sources.findIndex(item => item.id === extensions?.mainAudio);
+    let active = main < 0 ? primary : main;
+    if (!versions.hidden) {
+      const seen = new Map<string, number>();
+      sources.forEach((source, index) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        if ('category' in source) {
+          const { category } = source;
+          const n = (seen.get(category) ?? 0) + 1;
+          seen.set(category, n);
+          button.textContent = videos.filter(v => v.category === category).length > 1 ? category + ' ' + n : category;
+        } else button.textContent = '♫ ' + source.label;
+        button.title = source.label;
+        button.setAttribute('aria-pressed', String(index === active));
+        button.onclick = () => {
+          if (index === active) return;
+          versions.children[active].setAttribute('aria-pressed', 'false');
+          button.setAttribute('aria-pressed', 'true');
+          active = index;
+          openSource(source);
+        };
+        versions.append(button);
+      });
+    }
+    openSource(sources[active]);
   }
 
-  function renderVersions(videos: Song['videos'], primary: number) {
-    const counts = new Map<string, number>();
-    for (const { category } of videos) counts.set(category, (counts.get(category) ?? 0) + 1);
-    const seen = new Map<string, number>();
-    let active = primary;
-    videos.forEach(({ id, category, label }, index) => {
-      const number = (seen.get(category) ?? 0) + 1;
-      seen.set(category, number);
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.textContent = counts.get(category) === 1 ? category : `${category} ${number}`;
-      button.title = label;
-      button.setAttribute('aria-pressed', String(index === active));
-      button.onclick = () => {
-        if (index === active) return;
-        versions.children[active].setAttribute('aria-pressed', 'false');
-        button.setAttribute('aria-pressed', 'true');
-        active = index;
-        void player.show(id);
-      };
-      versions.append(button);
-    });
+  function openSource(source: Song['videos'][number] | Backing) {
+    playingAudio = undefined;
+    if ('category' in source) return void player.show(source.id);
+    if (!uid || !current || !selected || !log.songs) return;
+    const owner = uid;
+    const song = selected;
+    const cloud = log.songs;
+    const id = playingAudio = source.id;
+    void player.showBacking(source, current.extensions?.mixes?.[id] ?? initialMix(current), owner, cloud, value => {
+      if (log.owner !== owner) return;
+      void cloud.updatePractice(owner, song, { mixes: { [id]: value } }).catch(() => {
+        if (uid === owner && selected === song) practiceStatus.textContent = 'Audio settings not saved. Check Firestore access.';
+      });
+    }, songCover(current, source));
   }
 
   function renderStatus() {
@@ -269,16 +294,29 @@ export function bindSongs(log: PracticeLog, actions: {
     body.inert = true;
     renderStatus();
     try {
-      if (song) await log.songs.save(uid, id, song);
+      if (song) {
+        const owner = uid;
+        await editor.prepareAudio(song, owner, log.songs, text => { status.textContent = text; });
+        if (token !== generation) return;
+        await log.songs.save(owner, id, song);
+      }
       else await log.songs.remove(uid, id);
       if (token !== generation) return;
-      if (song) songs.set(id, { ...songs.get(id), ...song });
+      if (song) {
+        const previous = songs.get(id);
+        const merged = { ...previous, ...song };
+        if (song.extensions) merged.extensions = { ...previous?.extensions, ...song.extensions };
+        songs.set(id, merged);
+      }
       else songs.delete(id);
       search.value = '';
       select(song ? id : null);
       if (song) editor.message('Saved');
     } catch (reason) {
-      if (token === generation) editor.message(`Change not saved (${errorCode(reason)}). Check the song and retry.`);
+      if (token === generation) editor.message(reason instanceof AudioError ? reason.message
+        : song?.extensions && errorCode(reason) === 'permission-denied'
+          ? 'Firestore denied audio metadata. Check the published rules for song extensions.'
+          : `Change not saved (${errorCode(reason)}). Check the song and retry.`);
     } finally {
       if (token === generation) {
         writing = false;
@@ -335,6 +373,11 @@ export function bindSongs(log: PracticeLog, actions: {
       if (next && current && !writing) {
         const old = current;
         current = { ...old, loops: next.loops, grooves: next.grooves };
+        if (old.extensions) current.extensions = { ...old.extensions, mixes: next.extensions?.mixes };
+        if (playingAudio) {
+          const mix = next.extensions?.mixes?.[playingAudio];
+          if (mix && JSON.stringify(mix) !== JSON.stringify(old.extensions?.mixes?.[playingAudio])) player.applyMix(mix);
+        }
         if (!editing && JSON.stringify(next.loops) !== JSON.stringify(old.loops)) player.syncLoops();
         if (!editing && JSON.stringify(next.grooves) !== JSON.stringify(old.grooves)) grooves.render(next.grooves);
       }
@@ -424,6 +467,13 @@ export function bindSongs(log: PracticeLog, actions: {
 function sameMetadata(a: Song, b: Song) {
   return a.title === b.title && a.artist === b.artist && a.notes === b.notes &&
     a.beats === b.beats && a.unit === b.unit && a.bpm === b.bpm && a.primary === b.primary &&
+    a.extensions?.mainAudio === b.extensions?.mainAudio &&
+    a.extensions?.audio?.length === b.extensions?.audio?.length &&
+    (a.extensions?.audio ?? []).every((track, i) => {
+      const other = b.extensions?.audio?.[i];
+      return other?.id === track.id && other.label === track.label && other.driveId === track.driveId &&
+        other.cover === track.cover && other.album === track.album;
+    }) &&
     a.videos.length === b.videos.length && a.videos.every((video, i) =>
       video.id === b.videos[i].id && video.category === b.videos[i].category && video.label === b.videos[i].label);
 }

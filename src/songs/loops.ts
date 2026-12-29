@@ -16,8 +16,9 @@ export interface LoopActions {
 
 export function bindLoops(transport: {
   position(): number;
+  snap(seconds: number): number;
   seekTo(seconds: number): void;
-  play(): void;
+  play(restart?: boolean): void;
 }, actions: LoopActions) {
   const el = (id: string) => document.getElementById(id)!;
   const button = (id: string) => el(id) as HTMLButtonElement;
@@ -70,7 +71,7 @@ export function bindLoops(transport: {
     render();
     if (loop) {
       transport.seekTo(loop.a);
-      transport.play();
+      transport.play(true);
     }
   }
 
@@ -127,13 +128,13 @@ export function bindLoops(transport: {
     el('loop-a').textContent = clock(a);
     el('loop-b').textContent = clock(b);
     earlierA.disabled = a < 0.1;
-    laterA.disabled = earlierB.disabled = tenth(b - a) <= minLoop;
+    laterA.disabled = earlierB.disabled = Math.round(b * 10) - Math.round(a * 10) <= minLoop * 10;
     laterB.disabled = duration > 0 && tenth(b + 0.1) > duration;
   }
 
   mark.onclick = () => {
     if (!video) return;
-    const now = tenth(transport.position());
+    const now = transport.snap(transport.position());
     if (start === undefined) {
       active = undefined;
       start = now;
@@ -143,7 +144,7 @@ export function bindLoops(transport: {
       }
       render();
       transport.play();
-    } else if (tenth(now - start) < minLoop) {
+    } else if (Math.round(now * 10) - Math.round(start * 10) < minLoop * 10) {
       status.textContent = 'Set B at least 0.2s after A (' + clock(start) + ').';
     } else {
       const loop = { id: newPracticeId(), video, a: start, b: now };
@@ -179,7 +180,7 @@ export function bindLoops(transport: {
   }
 
   return {
-    sync,
+    sync, full: () => select(),
     attach(videoId?: string) {
       video = videoId;
       mark.disabled = !video;

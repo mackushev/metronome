@@ -1,3 +1,4 @@
+import { initialMix } from './backing';
 import { randomUUID } from 'node:crypto';
 import { deleteApp, initializeApp } from 'firebase/app';
 import { connectFirestoreEmulator, getFirestore, collection, getDocs, getDoc, setDoc, deleteDoc, doc } from 'firebase/firestore';
@@ -85,6 +86,21 @@ it.skipIf(!process.env.METRONOME_EMULATOR_PORT)('syncs private songs through the
     await phone.updatePractice(uid, id, { loops: { [first]: null }, grooves: { [link]: null } });
     await vi.waitFor(() => expect(copy.get(id)?.loops).toEqual({ [second]: other }));
     expect(copy.get(id)?.grooves).toEqual({});
+    const audio = { id: 'audio-' + 'a'.repeat(32), driveId: 'drive-file-001', label: 'Backing' };
+    const source = { audio: [audio], mainAudio: audio.id };
+    await desktop.save(uid, id, { ...updated, extensions: source });
+    const mix = { ...initialMix(song), speed: 75, bpm: 105.25, anchor: 2.45 };
+    const patch = { mixes: { [audio.id]: mix }, loops: {
+      [newPracticeId()]: { video: audio.id, a: 2.45, b: 5.37 },
+    } };
+    await phone.updatePractice(uid, id, patch);
+    await desktop.save(uid, id, { ...updated, title: 'With audio', extensions: source });
+    await vi.waitFor(() => expect(copy.get(id)).toMatchObject({
+      title: 'With audio', extensions: { ...extensions, ...source, mixes: patch.mixes }, loops: patch.loops,
+    }));
+    for (const db of databases.slice(2)) {
+      await expect(songCloud(db).updatePractice(uid, id, patch)).rejects.toMatchObject(denied);
+    }
     await desktop.remove(uid, newId);
     expect((await getDoc(ref)).data()).toEqual({ ids: [newId, id] });
     await expect(desktop.updatePractice(uid, newId, { loops: { [first]: loop } })).rejects.toThrow();

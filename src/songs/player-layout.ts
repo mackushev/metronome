@@ -112,6 +112,7 @@ export function bindPlayerLayout(screen: HTMLElement, followPlayback: () => void
     if (event.key === 'Escape' && !panel.hidden && !document.querySelector('dialog[open]')) dismiss();
   });
   document.addEventListener('pointerdown', event => {
+    if (screen.classList.contains('has-audio') && screen.contains(event.target as Node)) return;
     if (!panel.hidden && !bar.contains(event.target as Node) && !document.querySelector('dialog[open]')) showPanel(false);
   });
   window.addEventListener('scroll', placePanel, { passive: true });
@@ -125,7 +126,9 @@ export function bindPlayerLayout(screen: HTMLElement, followPlayback: () => void
 
   function fit() {
     if (player.closest('[hidden]')) return;
-    const layout = videoLayout(document.documentElement.clientWidth || window.innerWidth, window.innerHeight, expanded);
+    const audio = screen.classList.contains('has-audio');
+    size.hidden = audio;
+    const layout = audio ? 'inline' : videoLayout(document.documentElement.clientWidth || window.innerWidth, window.innerHeight, expanded);
     const large = layout !== 'inline';
     back.hidden = !large;
     size.setAttribute('aria-pressed', String(large));
@@ -146,6 +149,7 @@ export function bindPlayerLayout(screen: HTMLElement, followPlayback: () => void
       placePanel();
       return;
     }
+    if (audio) { placePanel(); return; }
     const video = screen.getBoundingClientRect();
     if (!video.width) return;
     const controls = bar.getBoundingClientRect();
@@ -170,7 +174,7 @@ export function bindPlayerLayout(screen: HTMLElement, followPlayback: () => void
   window.addEventListener('resize', fit);
 
   function colorSpeed(percent: number) {
-    const amount = Math.min(1, Math.abs(percent - 100) / (percent < 100 ? 30 : 10));
+    const amount = Math.min(1, Math.abs(percent - 100) / (percent < 100 ? (screen.classList.contains('has-audio') ? 50 : 30) : 10));
     bar.dataset.speed = percent === 100 ? 'normal' : percent < 100 ? 'slow' : 'fast';
     bar.style.setProperty('--speed-change', Math.round(amount * 100) + '%');
   }

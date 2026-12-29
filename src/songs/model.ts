@@ -1,3 +1,4 @@
+import { backingId, validBacking, validMix, type Backing, type Mix } from './backing';
 import { BPM_MAX, BPM_MIN } from '../state';
 
 export const categories = ['Original', 'Lesson', 'Drumless', 'Cover', 'Other'] as const;
@@ -14,10 +15,12 @@ export interface SongLoop {
   groove?: string;
 }
 export interface PracticePatch {
+  mixes?: Record<string, Mix>;
   loops?: Record<string, SongLoop | null>;
   grooves?: Record<string, string | null>;
 }
 export interface Song {
+  extensions?: { audio?: Backing[]; mainAudio?: string; mixes?: Record<string, Mix> };
   title: string;
   artist: string;
   notes: string;
@@ -42,6 +45,8 @@ export function songId() {
 }
 
 export interface SongCloud {
+  forgetDrive?(): void;
+  driveToken?(uid: string): Promise<string>;
   watchOrder(uid: string, next: (ids: string[]) => void, error: (reason: unknown) => void): () => void;
   saveOrder(uid: string, ids: string[]): Promise<void>;
   updatePractice(uid: string, id: string, patch: PracticePatch): Promise<void>;
@@ -135,10 +140,16 @@ export function parseSong(raw: unknown): Song | null {
   }
   if (!Object.values(song.grooves ?? {}).every(url => typeof url === 'string' && grooveUrl(url))) return null;
   if (!Object.values(song.loops ?? {}).every(loop => loop && typeof loop.video === 'string' &&
-      videoId.test(loop.video) && Number.isFinite(loop.a) && loop.a >= 0 && Number.isFinite(loop.b) &&
+      (videoId.test(loop.video) || backingId.test(loop.video)) && Number.isFinite(loop.a) && loop.a >= 0 && Number.isFinite(loop.b) &&
       Math.round(loop.b * 10) - Math.round(loop.a * 10) >= 2 &&
       (loop.name === undefined || (typeof loop.name === 'string' && loop.name.length <= 80)) &&
       (loop.groove === undefined || (typeof loop.groove === 'string' && grooveUrl(loop.groove))))) return null;
+  const ext = song.extensions;
+  if (ext?.audio !== undefined && (!Array.isArray(ext.audio) || !ext.audio.every(validBacking) ||
+      new Set(ext.audio.map(item => item.id)).size !== ext.audio.length)) return null;
+  if (ext?.mainAudio && !ext.audio?.some(item => item.id === ext.mainAudio)) return null;
+  if (ext?.mixes !== undefined && (!ext.mixes || typeof ext.mixes !== 'object' || Array.isArray(ext.mixes) ||
+      !Object.entries(ext.mixes).every(([id, value]) => backingId.test(id) && validMix(value)))) return null;
   return song;
 }
 

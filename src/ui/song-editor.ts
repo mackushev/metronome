@@ -1,3 +1,4 @@
+import { bindBackingEditor } from './backing-editor';
 import { categories, parseSong, playlistId, videoUrl, youtubeId, type Song, type Video } from '../songs/model';
 import { fetchVideoDetails, suggestedTempo, videoDetails } from '../songs/metadata';
 import type { Credentials } from '../songs/youtube-api';
@@ -28,6 +29,16 @@ export function bindSongEditor(actions: {
   let existing = false;
   let dirty = false;
   let saveRequested = false;
+  const audio = bindBackingEditor(markDirty, finishLookup);
+
+  function finishLookup() {
+    suggest();
+    if (!pending.size && !audio.reading && saveRequested) {
+      saveRequested = false;
+      status.textContent = '';
+      form.requestSubmit();
+    }
+  }
 
   function resetVideos() {
     saveRequested = false;
@@ -44,15 +55,16 @@ export function bindSongEditor(actions: {
     if (existing) return;
     const source = videos.querySelector('.video-row.has-video');
     const info = source && details.get(source);
+    const tags = audio.defaults;
     if (!edited.has(title)) {
-      title.value = info?.title ?? '';
+      title.value = info?.title || tags?.title || '';
       title.required = !source || !pending.has(source);
       title.setCustomValidity('');
     }
-    if (!edited.has(artist)) artist.value = info?.artist ?? '';
+    if (!edited.has(artist)) artist.value = info?.artist || tags?.artist || '';
     if (!edited.has(bpm)) {
       const versions = [...videos.children].flatMap(row => details.get(row) ?? []);
-      bpm.value = String(suggestedTempo(versions)?.bpm ?? 120);
+      bpm.value = String(suggestedTempo(versions)?.bpm ?? tags?.bpm ?? 120);
     }
     if (!edited.has(beats)) beats.value = String(info?.beats ?? 4);
     if (!edited.has(unit)) unit.value = String(info?.unit ?? 4);
@@ -133,12 +145,7 @@ export function bindSongEditor(actions: {
         window.clearTimeout(timeout);
         if (pending.get(row) === controller) {
           pending.delete(row);
-          suggest();
-          if (!pending.size && saveRequested) {
-            saveRequested = false;
-            status.textContent = '';
-            form.requestSubmit();
-          }
+          finishLookup();
         }
       }
     };
@@ -156,12 +163,12 @@ export function bindSongEditor(actions: {
       suggest();
     };
     videos.append(row);
-    radio.checked = primary || videos.childElementCount === 1;
+    radio.checked = primary || (videos.childElementCount === 1 && !form.querySelector('input[name=primary]:checked'));
     add.hidden = !video;
     return url;
   }
 
-  function open(song?: Song, first = false) {
+  function open(song?: Song, first = false, owner?: string) {
     resetVideos();
     existing = !!song;
     form.hidden = false;
@@ -176,6 +183,7 @@ export function bindSongEditor(actions: {
     notes.value = song?.notes ?? '';
     song?.videos.forEach((v, i) => addVideo(v, i === song.primary));
     if (!videos.childElementCount) addVideo();
+    audio.reset(song, owner);
     status.textContent = '';
     remove.hidden = !song;
     dirty = false;
@@ -197,9 +205,9 @@ export function bindSongEditor(actions: {
   };
   form.onsubmit = event => {
     event.preventDefault();
-    if (pending.size) {
+    if (pending.size || audio.reading) {
       saveRequested = true;
-      status.textContent = 'Saving as soon as YouTube details arrive…';
+      status.textContent = audio.reading ? 'Reading MP3 tags before saving…' : 'Saving as soon as YouTube details arrive…';
       return;
     }
     if (!title.value.trim()) {
@@ -232,10 +240,11 @@ export function bindSongEditor(actions: {
     else status.textContent = 'Check the song fields and try again.';
   };
   return {
-    open,
+    open, prepareAudio: audio.prepare,
     close() {
       form.hidden = true;
       form.reset();
+      audio.reset();
       resetVideos();
       dirty = false;
     },

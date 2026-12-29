@@ -570,3 +570,99 @@ it('previews personal timestamps and appends only new ranges to the selected vid
   click('song-back');
   account(null);
 });
+
+it('opens a ChatGPT prompt for just the selected video and handles clipboard restrictions', async () => {
+  click('mode-metronome');
+  account({ uid: 'user', label: 'User', photo: null });
+  click('mode-songs');
+  const song: Song = {
+    title: 'Private song', artist: '', bpm: 90, notes: 'Private notes', beats: 4, unit: 4, primary: 0,
+    videos: [
+      { id: 'example0001', category: 'Original', label: 'Private title' },
+      { id: 'example0002', category: 'Lesson', label: '' },
+    ],
+  };
+  snapshot(new Map([['lesson', song]]), false);
+  el('song-list').querySelector('button')!.click();
+  await Promise.resolve();
+  playerEvents.at(-1)!.events.onReady();
+  click('song-tools-toggle');
+  const link = el('chapter-gpt') as HTMLAnchorElement;
+  const panel = el('chapter-paste') as HTMLDetailsElement;
+  const url = new URL(link.href);
+  expect(url.origin).toBe('https://chatgpt.com');
+  expect(link.rel).toContain('noreferrer');
+  expect(link.target).toBe('_blank');
+  const query = url.searchParams.get('q')!;
+  expect(query).toContain('https://www.youtube.com/watch?v=example0001');
+  expect(query).toContain('MM:SS');
+  expect(query).not.toMatch(/Private|example0002/);
+  link.addEventListener('click', event => event.preventDefault(), { once: true });
+  link.click();
+  expect(panel.open).toBe(true);
+  const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('Denied'));
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+  try {
+    click('chapter-copy');
+    await Promise.resolve();
+    expect(writeText).toHaveBeenCalledWith(query);
+    expect(el('chapter-copy').textContent).toBe('Copied');
+    versions()[1].click();
+    expect(link.hasAttribute('href')).toBe(false);
+    await Promise.resolve();
+    playerEvents.at(-1)!.events.onReady();
+    expect(link.href).toContain('example0002');
+    expect(link.href).not.toContain('example0001');
+    click('song-tools-toggle');
+    panel.open = true;
+    click('chapter-copy');
+    await Promise.resolve();
+    expect(el('chapter-prompt').hidden).toBe(false);
+    expect(field('chapter-prompt').value).toBe(new URL(link.href).searchParams.get('q'));
+    const input = field('chapter-lines');
+    input.value = '```text\n0:00 Intro\n0:24 Verse\n```';
+    input.dispatchEvent(new Event('input'));
+    expect(el('chapter-preview').textContent).toBe('New sections · 2');
+  } finally {
+    Reflect.deleteProperty(navigator, 'clipboard');
+    click('song-back');
+    account(null);
+  }
+  expect(link.hasAttribute('href')).toBe(false);
+});
+
+it('opens the main backing without loading YouTube and releases the video when switching back', async () => {
+  click('mode-metronome');
+  account({ uid: 'user', label: 'User', photo: null });
+  click('mode-songs');
+  const audio = [
+    { id: 'audio-' + 'a'.repeat(32), label: 'Local' },
+    { id: 'audio-' + 'b'.repeat(32), label: 'Drumless', driveId: 'drive-file-001',
+      album: 'Rehearsals', cover: 'data:image/jpeg;base64,/9j/2Q==' },
+  ];
+  snapshot(new Map([['mix', {
+    title: 'Practice', artist: '', notes: '', bpm: 120, beats: 4, unit: 4, primary: 0,
+    videos: [{ id: 'example0001', label: 'Video', category: 'Lesson' }],
+    extensions: { audio, mainAudio: audio[1].id },
+  }]]), false);
+  const loaded = playerEvents.length;
+  expect(el('song-list').querySelector('img')?.getAttribute('src')).toBe(audio[1].cover);
+  expect(el('song-list').textContent).toContain('Rehearsals');
+  el('song-list').querySelector('button')!.click();
+  await vi.waitFor(() => expect(el('song-screen').textContent).toContain('Load from Google Drive'));
+  expect(versions().map(v => v.textContent)).toEqual(['Lesson', '♫ Local', '♫ Drumless']);
+  expect(versions()[2].getAttribute('aria-pressed')).toBe('true');
+  expect(playerEvents).toHaveLength(loaded);
+  versions()[0].click();
+  await Promise.resolve();
+  expect(playerEvents).toHaveLength(loaded + 1);
+  playerEvents.at(-1)!.events.onReady();
+  expect(field('song-speed').min).toBe('70');
+  destroy.mockClear();
+  versions()[1].click();
+  await vi.waitFor(() => expect(el('song-screen').textContent).toContain('Audio missing'));
+  expect(destroy).toHaveBeenCalledOnce();
+  expect(field('song-speed').min).toBe('50');
+  click('song-back');
+  account(null);
+});

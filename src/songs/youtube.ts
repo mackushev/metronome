@@ -1,3 +1,7 @@
+import { mountBacking, type AudioPlayer } from './backing-player';
+import { AudioError, cachedAudio, downloadAudio } from './drive';
+import type { Backing, Mix } from './backing';
+import type { SongCloud } from './model';
 import type { LoopActions } from './loops';
 import { bindPlayerLayout } from './player-layout';
 import { bindTransport, type VideoTransport } from './transport';
@@ -63,6 +67,9 @@ export function bindPlayer(onPlay: () => void, actions: LoopActions) {
   const transport = bindTransport(actions);
   const layout = bindPlayerLayout(screen, transport.followPlayback);
   let player: Player | undefined;
+  let audio: AudioPlayer | undefined;
+  let pendingMix: Mix | undefined;
+  let download: AbortController | undefined;
   let generation = 0;
   let timeout: number;
   let ready = false;
@@ -88,8 +95,14 @@ export function bindPlayer(onPlay: () => void, actions: LoopActions) {
     generation++;
     window.clearTimeout(timeout);
     ready = false;
+    download?.abort();
+    download = undefined;
     player?.destroy();
+    pendingMix = undefined;
+    audio = undefined;
     player = undefined;
+    screen.classList.remove('has-audio');
+    speed.min = '70';
     screen.replaceChildren();
     window.clearTimeout(rateTimer);
     requested = undefined;
@@ -116,6 +129,11 @@ export function bindPlayer(onPlay: () => void, actions: LoopActions) {
 
   function setSpeed(percent: number) {
     if (!ready || !player) return;
+    if (audio) {
+      audio.setPlaybackRate(percent / 100);
+      syncSpeed();
+      return;
+    }
     requested = percent;
     displaySpeed(percent);
     note.textContent = '';
@@ -128,6 +146,68 @@ export function bindPlayer(onPlay: () => void, actions: LoopActions) {
   slower.onclick = () => { speed.stepDown(); setSpeed(speed.valueAsNumber); };
   faster.onclick = () => { speed.stepUp(); setSpeed(speed.valueAsNumber); };
   reset.onclick = () => setSpeed(100);
+
+  async function showBacking(track: Backing, mix: Mix, uid: string, cloud: SongCloud,
+    save: (value: Mix) => void, cover?: string) {
+    clear();
+    const current = generation;
+    const controller = new AbortController();
+    download = controller;
+    pendingMix = mix;
+    speed.min = '50';
+    screen.classList.add('has-audio');
+    screen.textContent = 'Opening audio…';
+    layout.showVideo();
+    function load(blob: Blob) {
+      if (current !== generation) return;
+      audio = mountBacking(screen, track, blob, pendingMix ?? mix, {
+        toggle: transport.toggle, seek: transport.seek, loop: transport.loop, save,
+        ready() {
+          if (current !== generation) return;
+          ready = true;
+          transport.attach(audio, track.id);
+          syncSpeed();
+        },
+        state(code) {
+          if (current !== generation) return;
+          transport.state(code);
+          if (code === 1) onPlay();
+        },
+        error(message) {
+          if (current !== generation) return;
+          clear();
+          screen.classList.add('has-audio');
+          screen.textContent = message;
+          layout.showVideo();
+        },
+      }, cover);
+      player = audio;
+    }
+    const cached = await cachedAudio(uid, track);
+    if (current !== generation) return;
+    if (cached) return load(cached);
+    if (!track.driveId) {
+      screen.textContent = 'Audio missing in this browser. Check Drive in Studio on the original device, or add the file again.';
+      return;
+    }
+    const button = document.createElement('button');
+    const info = document.createElement('small');
+    button.type = 'button';
+    button.textContent = 'Load from Google Drive';
+    info.textContent = 'Download once to play offline in this browser.';
+    screen.replaceChildren(button, info);
+    button.onclick = async () => {
+      button.disabled = true;
+      info.textContent = 'Loading audio…';
+      try {
+        load(await downloadAudio(uid, track, cloud, controller.signal));
+      } catch (reason) {
+        if (current !== generation) return;
+        info.textContent = reason instanceof AudioError ? reason.message : 'Could not load audio. Try again.';
+        button.disabled = false;
+      }
+    };
+  }
 
   async function show(id: string) {
     clear();
@@ -186,7 +266,12 @@ export function bindPlayer(onPlay: () => void, actions: LoopActions) {
     } catch { fail(unavailable); }
   }
   return {
-    show, clear, toggle: transport.toggle, syncLoops: transport.syncLoops,
+    show, showBacking, clear,
+    applyMix(value: Mix) {
+      if (audio) { audio.applyMix(value); syncSpeed(); }
+      else if (download) pendingMix = value;
+    },
+    toggle: transport.toggle, syncLoops: transport.syncLoops,
     get active() { return transport.active; },
     pause() { if (ready) player?.pauseVideo(); },
   };

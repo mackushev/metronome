@@ -1,5 +1,6 @@
+import { backingId, validMix } from '../songs/backing';
 import { initializeApp, type FirebaseOptions } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
+import { getAuth, GoogleAuthProvider, onAuthStateChanged, reauthenticateWithPopup, signInWithPopup, signOut } from 'firebase/auth';
 import {
   collection, deleteDoc, doc, getCountFromServer, initializeFirestore, limit, query, onSnapshot, persistentLocalCache,
   persistentMultipleTabManager, runTransaction, setDoc, updateDoc, deleteField, writeBatch, type Firestore,
@@ -18,6 +19,23 @@ export function createCloud(config: FirebaseOptions): PracticeCloud {
   });
   const sessions = (uid: string) => collection(db, 'users', uid, 'sessions');
   const library = songCloud(db);
+  // Ask for per-file access only on an explicit upload or download gesture.
+  // Never persist the Google access token or send it to the metadata Worker.
+  let grant: { uid: string; token: string; until: number } | undefined;
+  library.driveToken = async uid => {
+    const user = auth.currentUser;
+    if (!user || user.uid !== uid) throw new Error('Account changed');
+    if (grant?.uid === uid && Date.now() < grant.until) return grant.token;
+    const drive = new GoogleAuthProvider();
+    drive.addScope('https://www.googleapis.com/auth/drive.file');
+    if (user.email) drive.setCustomParameters({ login_hint: user.email });
+    const result = await reauthenticateWithPopup(user, drive);
+    const token = GoogleAuthProvider.credentialFromResult(result)?.accessToken;
+    if (!token || auth.currentUser?.uid !== uid || result.user.uid !== uid) throw new Error('Drive sign-in failed');
+    grant = { uid, token, until: Date.now() + 45 * 60 * 1000 };
+    return token;
+  };
+  library.forgetDrive = () => { grant = undefined; };
   const siteKey = import.meta.env.VITE_RECAPTCHA_SITE_KEY?.trim();
   if (siteKey) {
     // Load the attestation provider only when requesting YouTube metadata.
@@ -65,7 +83,7 @@ export function createCloud(config: FirebaseOptions): PracticeCloud {
       }));
     },
     login: () => signInWithPopup(auth, provider),
-    logout: () => signOut(auth),
+    logout: () => { grant = undefined; return signOut(auth); },
     watch(uid, next, error) {
       return onSnapshot(sessions(uid), { includeMetadataChanges: true }, (snapshot) => {
         const data = new Map<string, PracticeRecord>();
@@ -139,6 +157,10 @@ export function songCloud(db: Firestore): SongCloud {
           if (!practiceId.test(key)) throw new Error('Invalid practice ID');
           fields[group + '.' + key] = value ?? deleteField();
         }
+      }
+      for (const [key, mix] of Object.entries(patch.mixes ?? {})) {
+        if (!backingId.test(key) || !validMix(mix)) throw new Error('Invalid audio settings');
+        fields['extensions.mixes.' + key] = mix;
       }
       await updateDoc(doc(songs(uid), id), fields);
     },

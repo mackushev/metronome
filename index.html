@@ -206,6 +206,47 @@
             </div>
             <div id="song-media">
               <div id="song-version" role="group" aria-label="YouTube version" hidden></div>
+              <template id="backing-template">
+                <section class="backing" aria-label="Backing track">
+                  <div class="track-header">
+                    <div class="track-info">
+                      <strong class="track-title"></strong>
+                      <small class="track-album"></small>
+                    </div>
+                    <span class="track-cache"></span>
+                  </div>
+                  <div class="track-wave">
+                    <canvas aria-hidden="true"></canvas>
+                    <span class="track-head"></span>
+                    <input type="range" min="0" step="0.001" value="0" aria-label="Seek in backing track" />
+                  </div>
+                  <div class="track-transport">
+                    <button class="track-play song-primary" type="button" aria-label="Play audio">▶</button>
+                    <span class="track-time"></span>
+                    <span class="track-pulse" aria-label="Beat"></span>
+                    <button class="track-click" type="button" aria-pressed="false">Click</button>
+                    <button class="track-flash" type="button" aria-pressed="false">Flash</button>
+                  </div>
+                  <div class="track-mix">
+                    <label>Track <input type="range" min="0" max="100" data-mix="audio" /></label>
+                    <label>Click <input type="range" min="0" max="100" data-mix="click" /></label>
+                  </div>
+                  <div class="track-grid">
+                    <label>BPM<input type="number" min="20" max="300" step="0.01" data-mix="bpm" /></label>
+                    <label>Beats<input type="number" min="1" max="16" data-mix="beats" /></label>
+                    <label>Unit<select data-mix="unit"><option>2</option><option>4</option><option>8</option><option>16</option></select></label>
+                    <label>Snap<select data-mix="snap"><option value="off">Off</option><option value="beat">Beat</option><option value="bar">Bar</option></select></label>
+                    <label>Count-in<select data-mix="count"><option value="0">Off</option><option value="1">1 bar</option><option value="2">2 bars</option></select></label>
+                  </div>
+                  <div class="track-anchor">
+                    <button type="button" class="track-set">Set beat 1 here</button>
+                    <button type="button" data-shift="-0.01" aria-label="Grid 10 milliseconds earlier">−10 ms</button>
+                    <span class="track-offset"></span>
+                    <button type="button" data-shift="0.01" aria-label="Grid 10 milliseconds later">+10 ms</button>
+                  </div>
+                  <small class="track-error" role="status"></small>
+                </section>
+              </template>
               <div id="song-player">
                 <div id="song-screen"></div>
                 <div class="song-speed-control">
@@ -285,13 +326,22 @@
                       <button type="button" id="loop-groove">+ Groove</button>
                       <button type="button" id="loop-delete">Delete</button>
                     </div>
-                    <details id="chapter-paste">
-                      <summary>Paste timestamps</summary>
-                      <textarea id="chapter-lines" rows="5" maxlength="16000" aria-label="One time and name per line"
-                        placeholder="0:00 Intro&#10;0:32 Verse&#10;1:04 Chorus"></textarea>
-                      <small id="chapter-preview" role="status"></small>
-                      <button type="button" id="chapter-add" disabled>Add to My loops</button>
-                    </details>
+                    <div id="chapter-import" hidden>
+                      <details id="chapter-paste">
+                        <summary>Paste timestamps</summary>
+                        <div id="chapter-help">
+                          <span>ChatGPT receives this video link. Paste its reply below.</span>
+                          <button type="button" id="chapter-copy">Copy prompt</button>
+                        </div>
+                        <textarea id="chapter-prompt" aria-label="Prompt to copy into ChatGPT" rows="4" readonly hidden></textarea>
+                        <textarea id="chapter-lines" rows="5" maxlength="16000" aria-label="One time and name per line"
+                          placeholder="0:00 Intro&#10;0:32 Verse&#10;1:04 Chorus"></textarea>
+                        <small id="chapter-preview" role="status"></small>
+                        <button type="button" id="chapter-add" disabled>Add to My loops</button>
+                      </details>
+                      <a id="chapter-gpt" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer"
+                        title="Open ChatGPT with this YouTube link and a request for timestamps">Ask ChatGPT ↗</a>
+                    </div>
                     <small id="nav-message" role="status"></small>
                     <div id="loop-list" role="group" aria-label="YouTube chapters and saved loops" hidden></div>
                   </div>
@@ -328,7 +378,7 @@
           </dialog>
           <form id="song-editor" hidden>
             <h2 id="song-editor-heading">New song</h2>
-            <p id="song-intro" hidden>Paste a YouTube link to fill in the song, or enter a title for a click-only song.</p>
+            <p id="song-intro" hidden>Paste a YouTube link, add an MP3 or WAV file, or enter a title for a click-only song.</p>
             <div class="song-bar">
               <strong>YouTube</strong>
               <button type="button" id="song-add-video">+ Add video</button>
@@ -345,6 +395,16 @@
                 <small class="video-source" role="status"></small>
               </div>
             </template>
+            <div id="backing-drop">
+              <div class="song-bar">
+                <strong>Backing tracks</strong>
+                <button id="backing-add" type="button">+ Audio</button>
+                <input id="backing-file" type="file" accept=".mp3,.wav,audio/mpeg,audio/wav" multiple hidden />
+              </div>
+              <small>Drop MP3 or WAV here. Uncheck Drive to keep audio in this browser only. Song details and cover thumbnails sync with your library.</small>
+              <div id="backing-list"></div>
+              <small id="backing-note" role="status"></small>
+            </div>
             <div class="song-fields">
               <label>Title<input id="song-title" placeholder="Song title" maxlength="200" required /></label>
               <label>Artist<input id="song-artist" placeholder="Optional" maxlength="200" /></label>
