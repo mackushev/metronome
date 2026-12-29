@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { loadSettings } from './state';
 
 describe('smoke: the app mounts', () => {
   let audioTime = 0;
@@ -259,6 +260,42 @@ describe('smoke: the app mounts', () => {
     // back to the metronome
     (document.getElementById('mode-metronome') as HTMLButtonElement).click();
     expect((document.getElementById('beat-bar') as HTMLElement).hidden).toBe(false);
+  });
+
+  it('hides Polyrhythm from Settings, stops the active mode and respects that preference in history', () => {
+    const tab = document.querySelector<HTMLButtonElement>('#mode-polyrhythm')!;
+    const checkbox = document.querySelector<HTMLInputElement>('#settings-popup #show-polyrhythm')!;
+    const play = document.getElementById('play')!;
+    const settings = document.getElementById('settings-toggle')!;
+    const data = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => data.get(key) ?? null,
+      setItem: (key: string, value: string) => data.set(key, value),
+    });
+    try {
+      expect(checkbox.checked).toBe(true);
+      expect(tab.hidden).toBe(false);
+      tab.click();
+      play.click();
+      expect(play.classList.contains('playing')).toBe(true);
+      settings.click();
+      checkbox.click();
+      expect(tab.hidden).toBe(true);
+      expect(loadSettings()).toMatchObject({ showPolyrhythm: false, mode: 'metronome' });
+      expect(play.classList.contains('playing')).toBe(false);
+      expect(location.pathname).toBe('/');
+      expect(document.querySelector('#circle .dot-poly')).toBeNull();
+      history.pushState({ mode: 'polyrhythm' }, '', '/polyrhythm');
+      window.dispatchEvent(new PopStateEvent('popstate', { state: history.state }));
+      expect(location.pathname).toBe('/');
+      expect(document.getElementById('mode-metronome')!.classList.contains('selected')).toBe(true);
+      checkbox.click();
+      expect(tab.hidden).toBe(false);
+      expect(loadSettings().showPolyrhythm).toBe(true);
+      settings.click();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('the Polyrhythm pill shows the base ring plus voice rings and hides the beat bar', () => {

@@ -33,11 +33,10 @@ import { bindCastTest } from './ui/cast-test';
 // --- Determine the initial mode: URL wins, then localStorage, then default ---
 const savedSettings = loadSettings();
 applyTheme(savedSettings.theme);
-const urlMode = modeFromUrl();
-if (urlMode != null) {
-  // The URL explicitly requests a mode — override whatever localStorage had.
-  savedSettings.mode = urlMode;
+function visibleMode(mode: AppMode, showPolyrhythm: boolean): AppMode {
+  return mode === 'polyrhythm' && !showPolyrhythm ? 'metronome' : mode;
 }
+savedSettings.mode = visibleMode(modeFromUrl() ?? savedSettings.mode, savedSettings.showPolyrhythm);
 
 const store = new Store(savedSettings);
 const engine = new MetronomeEngine(() => store.get());
@@ -202,6 +201,21 @@ const modeSongs = document.getElementById('mode-songs')!;
 const modeMetronome = document.getElementById('mode-metronome') as HTMLButtonElement;
 const modeExercises = document.getElementById('mode-exercises') as HTMLButtonElement;
 const modePolyrhythm = document.getElementById('mode-polyrhythm') as HTMLButtonElement;
+const showPolyrhythm = document.getElementById('show-polyrhythm') as HTMLInputElement;
+showPolyrhythm.checked = store.get().showPolyrhythm;
+modePolyrhythm.hidden = !showPolyrhythm.checked;
+showPolyrhythm.onchange = () => {
+  const { checked } = showPolyrhythm;
+  modePolyrhythm.hidden = !checked;
+  if (!checked && store.get().mode === 'polyrhythm') {
+    if (engine.running) togglePlay();
+    store.update({ showPolyrhythm: false, mode: 'metronome' });
+    replaceMode('metronome');
+    syncMode();
+  } else {
+    store.update({ showPolyrhythm: checked });
+  }
+};
 
 function syncMode(): void {
   const mode = store.get().mode;
@@ -231,7 +245,9 @@ function syncMode(): void {
  * browser back/forward — the URL is already correct, so we must NOT push a new
  * history entry (that would break the back button).
  */
-function setMode(mode: AppMode, fromPopState = false): void {
+function setMode(requested: AppMode, fromPopState = false): void {
+  const mode = visibleMode(requested, store.get().showPolyrhythm);
+  if (fromPopState && mode !== requested) replaceMode(mode);
   const previous = store.get().mode;
   if (previous === mode) return;
   if (isLibrary(previous) && !library.canLeave()) {

@@ -75,6 +75,7 @@ export interface ExerciseState {
 export interface Settings {
   /** Active top-level page mode (selected by the tabs at the top) */
   mode: AppMode;
+  showPolyrhythm: boolean;
   /** Complete visual theme: palette, typography, geometry and layout chrome. */
   theme: ThemeName;
   bpm: number;
@@ -203,6 +204,7 @@ export const GAP_BARS_MAX = 16;
 export function defaultSettings(): Settings {
   return {
     mode: 'metronome',
+    showPolyrhythm: true,
     theme: 'classic',
     bpm: 120,
     beats: 4,
@@ -352,6 +354,7 @@ export function loadSettings(): Settings {
 
     return {
       mode,
+      showPolyrhythm: parsed.showPolyrhythm !== false,
       theme: isThemeName(parsed.theme) ? parsed.theme : fallback.theme,
       bpm: clampBpm(Number(parsed.bpm) || fallback.bpm),
       beats,

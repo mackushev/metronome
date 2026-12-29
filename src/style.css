@@ -1479,6 +1479,15 @@ body {
   margin-top: 0;
 }
 
+.polyrhythm-visibility {
+  min-height: 40px;
+  margin: -6px 0 10px;
+  color: var(--text);
+  font-size: 15px;
+}
+
+.polyrhythm-visibility input { margin: 0; accent-color: var(--accent); }
+
 .practice {
   margin-bottom: 16px;
   padding-bottom: 14px;
