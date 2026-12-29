@@ -525,3 +525,48 @@ it('reorders songs by dragging and keyboard, preserving filtered slots, focus an
   expect(el('song-order-status').textContent).toBe('');
   account(null);
 });
+
+it('previews personal timestamps and appends only new ranges to the selected video in one write', async () => {
+  click('mode-metronome');
+  account({ uid: 'user', label: 'User', photo: null });
+  click('mode-songs');
+  const video = 'example0099';
+  const loop = { video, a: 0, b: 10, name: 'Keep my name' };
+  const song: Song = {
+    title: 'Lesson', artist: '', bpm: 90, notes: '', beats: 4, unit: 4, primary: 0,
+    videos: [{ id: video, category: 'Lesson', label: '' }],
+    loops: { saved: loop },
+  };
+  snapshot(new Map([['lesson', song]]), false);
+  el('song-list').querySelector('button')!.click();
+  await Promise.resolve();
+  playerEvents.at(-1)!.events.onReady();
+  click('song-tools-toggle');
+  const panel = el('chapter-paste') as HTMLDetailsElement;
+  const lines = el('chapter-lines') as HTMLTextAreaElement;
+  const add = el('chapter-add') as HTMLButtonElement;
+  panel.open = true;
+  const paste = (text: string) => {
+    lines.value = text;
+    lines.dispatchEvent(new Event('input'));
+  };
+  updatePractice.mockClear();
+  paste('0:40 Verse\n0:20 Intro');
+  expect(add.disabled).toBe(true);
+  paste('0:00 Intro\n3:40 Past end');
+  expect(add.disabled).toBe(true);
+  paste('0:00 Intro\n0:10 Verse\n1:07.5 Chorus');
+  expect(add.disabled).toBe(false);
+  expect(el('chapter-preview').textContent).toContain('2');
+  add.click();
+  expect(updatePractice).toHaveBeenCalledOnce();
+  const [owner, id, patch] = updatePractice.mock.calls[0];
+  expect([owner, id]).toEqual(['user', 'lesson']);
+  expect(Object.values(patch.loops!)).toEqual([
+    { video, a: 10, b: 67.5, name: 'Verse' }, { video, a: 67.5, b: 180, name: 'Chorus' },
+  ]);
+  await vi.waitFor(() => expect(panel.open).toBe(false));
+  expect(lines.value).toBe('');
+  click('song-back');
+  account(null);
+});

@@ -139,3 +139,43 @@ test('extracts ordered named chapters without forwarding surrounding description
     { at: 0, name: 'Intro' }, { at: 32, name: 'Verse' }, { at: 67, name: 'Chorus' }, { at: 3912, name: 'Outro' },
   ] });
 });
+
+test('reads existing video chapters in authenticated batches without returning raw descriptions', async t => {
+  const batch = videos => new Request('https://api.example/v1/chapters', {
+    method: 'POST', headers, body: JSON.stringify({ videos }),
+  });
+  const mock = t.mock.method(globalThis, 'fetch', async () => Response.json({
+    items: [
+      { id: 'example0002', snippet: { description: 'No timestamps' } },
+      { id: 'example0001', snippet: { description: '0:00 Intro\n0:24 Verse\nPrivate notes' } },
+      { id: 'example0003', status: { privacyStatus: 'private' }, snippet: {} },
+      { id: 'example0004', snippet: {} },
+    ],
+  }));
+  const reserve = t.mock.fn(async () => true);
+  for (const invalid of [[], ['bad'], ['example0001', null], Array(51).fill('example0001')]) {
+    assert.equal((await handle(batch(invalid), env, reserve, verify)).status, 400);
+  }
+  assert.equal(reserve.mock.callCount(), 0);
+  const ids = ['example0001', 'example0002', 'example0003'];
+  assert.equal((await handle(batch(ids), env, async () => false, verify)).status, 429);
+  assert.equal(mock.mock.callCount(), 0);
+  const r = await handle(batch([...ids, ids[0]]), env, reserve, verify);
+  assert.deepEqual(reserve.mock.calls[0].arguments, ['user1', false]);
+  assert.equal(mock.mock.callCount(), 1);
+  const url = mock.mock.calls[0].arguments[0];
+  assert.equal(url.pathname, '/youtube/v3/videos');
+  assert.equal(url.searchParams.get('id'), ids.join(','));
+  assert.deepEqual(await r.json(), { items: [
+    { id: ids[1], chapters: [] },
+    { id: ids[0], chapters: [{ at: 0, name: 'Intro' }, { at: 24, name: 'Verse' }] },
+  ] });
+});
+
+test('accepts chapter icons, ranges, compact labels and hour marks', async () => {
+  const { readChapters } = await import('./src/chapters.ts');
+  assert.deepEqual(readChapters('🔥 00:00 Intro\n0:24–0:58 Verse\n00:58Chorus\n1:08:59 Финал'), [
+    { at: 0, name: 'Intro' }, { at: 24, name: 'Verse' }, { at: 58, name: 'Chorus' }, { at: 4139, name: 'Финал' },
+  ]);
+  assert.deepEqual(readChapters('Watch at 2:30 for details\n00:99 Invalid\n1:72:20 Invalid\n1:20 https://example.org'), []);
+});

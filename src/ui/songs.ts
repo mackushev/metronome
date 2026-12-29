@@ -2,7 +2,7 @@ import type { PracticeLog } from '../practice/log';
 import type { AppMode } from '../state';
 import { newPracticeId, songId, tempo, type Song, type PracticePatch, type SongLoop } from '../songs/model';
 import { bindGrooves } from './grooves';
-import { loadChapters } from '../songs/youtube-api';
+import { chapterLibrary, loadChapters } from '../songs/youtube-api';
 import { bindPlayer } from '../songs/youtube';
 import { bindPlaylist } from './playlist';
 import { bindSongEditor } from './song-editor';
@@ -53,9 +53,12 @@ export function bindSongs(log: PracticeLog, actions: {
   const desktop = window.matchMedia?.('(min-width: 760px) and (hover: hover) and (pointer: fine)');
   const practiceStatus = el('practice-status');
   const grooves = bindGrooves(patch => void savePractice(patch), () => player.pause());
+  let chapters: ReturnType<typeof chapterLibrary> | undefined;
+  const chapterStatus = el('chapter-status');
   const player = bindPlayer(actions.videoStarted, {
-    chapters: (id, signal) => loadChapters(id, signal, credentials()),
+    chapters: (id, signal) => chapters?.read(id, signal) ?? loadChapters(id, signal, credentials()),
     read: () => current?.loops ?? {},
+    saveMany: loops => savePractice({ loops }),
     save: (id, value) => void savePractice({ loops: { [id]: value } }),
     edit: grooves.edit,
     open: grooves.open,
@@ -289,6 +292,10 @@ export function bindSongs(log: PracticeLog, actions: {
     playlist.dismiss();
     generation++;
     uid = isLibrary(mode) ? log.owner : null;
+    chapters?.stop();
+    chapterStatus.textContent = '';
+    const auth = credentials();
+    chapters = uid && auth ? chapterLibrary(uid, auth, text => { chapterStatus.textContent = text; }) : undefined;
     songs = new Map();
     loaded = cached = writing = false;
     failure = access = '';
@@ -314,6 +321,9 @@ export function bindSongs(log: PracticeLog, actions: {
       const firstLoad = !loaded || !!failure || cached;
       failure = access = '';
       if (!fromCache) attempt = 0;
+      if (!fromCache && chapters) {
+        void chapters.sync([...data.values()].flatMap(song => song.videos.map(video => video.id)));
+      }
       songs = data;
       cached = fromCache;
       loaded = true;

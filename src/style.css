@@ -2674,8 +2674,8 @@ body {
 .song-row[data-drop=after]::after { bottom: -4px; }
 .song-row:first-child[data-drop=before]::after { top: 0; }
 .song-row:last-child[data-drop=after]::after { bottom: 0; }
-#song-order-status:empty { display: none; }
-#song-order-status { color: var(--dim); }
+#chapter-status:empty, #song-order-status:empty { display: none; }
+#chapter-status, #song-order-status { color: var(--dim); }
 #song-list span { font-size: 13px; font-weight: 400; color: var(--dim); }
 #song-by { margin-top: 2px; }
 .song-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
@@ -2797,7 +2797,11 @@ body {
 }
 #loop-actions button { flex: 1; }
 #loop-actions #loop-delete { color: var(--warn); }
-#nav-message { color: var(--dim); }
+#chapter-paste summary { cursor: pointer; color: var(--accent); font-size: 13px; padding-block: 5px; }
+#chapter-paste textarea { resize: vertical; }
+#chapter-paste small { display: block; margin-block: 6px; }
+#chapter-paste button { width: 100%; }
+#nav-message, #chapter-preview { color: var(--dim); }
 #nav-message:empty { display: none; }
 #loop-list {
   overflow-y: auto; overscroll-behavior: contain; max-height: min(38dvh, 320px);

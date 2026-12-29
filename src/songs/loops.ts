@@ -1,5 +1,6 @@
 import { newPracticeId, type SongLoop } from './model';
 import { bindNavigation, clock, type Section } from './navigation';
+import { bindTimestampPaste } from './timestamp-paste';
 import type { Chapter } from './youtube-api';
 
 export const tenth = (seconds: number) => Math.round(seconds * 10) / 10;
@@ -7,6 +8,7 @@ const minLoop = 0.2;
 export interface LoopActions {
   chapters?(id: string, signal: AbortSignal): Promise<Chapter[]>;
   read(): Record<string, SongLoop>;
+  saveMany?(loops: Record<string, SongLoop>): Promise<boolean>;
   save(id: string, value: SongLoop | null): void;
   edit(loop: SongLoop, change: (name: string, url: string | null) => void, focusLink: boolean): void;
   open(url: string): void;
@@ -39,6 +41,7 @@ export function bindLoops(transport: {
   let active: Section | undefined;
   let start: number | undefined;
   let duration = 0;
+  const paste = bindTimestampPaste(() => ({ video, duration, loops }), actions.saveMany);
 
   function save({ id, ...loop }: Section) {
     actions.save(id, loop);
@@ -106,6 +109,7 @@ export function bindLoops(transport: {
   };
 
   function render() {
+    paste.preview();
     mark.textContent = start === undefined ? 'Start loop' : 'End loop';
     full.textContent = start === undefined ? 'Full song' : 'Cancel';
     full.disabled = mark.disabled;
@@ -179,6 +183,7 @@ export function bindLoops(transport: {
     attach(videoId?: string) {
       video = videoId;
       mark.disabled = !video;
+      paste.reset();
       navigation.reset();
       chapters = [];
       loops = [];

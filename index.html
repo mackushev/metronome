@@ -192,6 +192,7 @@
           <section id="song-index" aria-label="Song library">
             <button id="song-new" class="song-primary">+ New song</button>
             <input id="song-search" type="search" aria-label="Search songs" placeholder="Search title or artist" />
+            <small id="chapter-status" role="status"></small>
             <small id="song-order-status" role="status"></small>
             <div id="song-list"></div>
           </section>
@@ -284,6 +285,13 @@
                       <button type="button" id="loop-groove">+ Groove</button>
                       <button type="button" id="loop-delete">Delete</button>
                     </div>
+                    <details id="chapter-paste">
+                      <summary>Paste timestamps</summary>
+                      <textarea id="chapter-lines" rows="5" maxlength="16000" aria-label="One time and name per line"
+                        placeholder="0:00 Intro&#10;0:32 Verse&#10;1:04 Chorus"></textarea>
+                      <small id="chapter-preview" role="status"></small>
+                      <button type="button" id="chapter-add" disabled>Add to My loops</button>
+                    </details>
                     <small id="nav-message" role="status"></small>
                     <div id="loop-list" role="group" aria-label="YouTube chapters and saved loops" hidden></div>
                   </div>

@@ -82,10 +82,16 @@ Use **✎ Name** to rename a loop or **Delete** to remove it. Seeking accuracy
 depends on YouTube buffering and keyframes.
 
 The Worker extracts lists of at least two named timestamps from descriptions.
-Automatic YouTube chapters are unavailable. The tab reuses timestamps from
-Studio imports. Opening a video without cached metadata makes one authenticated
-lookup when App Check is configured. Playback and personal loops work even
-when that lookup fails.
+With App Check configured, Songs and Studio check saved videos in batches of
+up to 50 and reuse timestamps from new imports. The browser caches results
+per account for 29 days, including descriptions with no chapters. Reopen Songs
+to resume an interrupted check. Personal loops are independent of this cache.
+
+YouTube's automatic chapters are unavailable through the Data API. To add your
+own outline, open **Navigation → Paste timestamps**. Enter one line per section
+such as `0:32 Verse` or `1:02:15.5 Outro`. Start playback once if the duration
+is unknown. **Add to My loops** saves the sections for this video in one update,
+skipping existing ranges. The last section ends at the end of the video.
 
 Loops sync with the song in Firestore. Each YouTube version has its own
 list. Reopening a video always starts in **Full song** mode.

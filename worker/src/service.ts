@@ -9,6 +9,7 @@ export interface Config extends Project {
 
 type Reserve = (uid: string, first: boolean) => Promise<boolean>;
 interface Item {
+  id?: string;
   status?: { privacyStatus?: string };
   snippet?: {
     title?: string; description?: string; tags?: string[]; videoOwnerChannelTitle?: string;
@@ -21,7 +22,8 @@ export async function handle(request: Request, env: Config, reserve: Reserve, ve
   const headers = new Headers({ 'Cache-Control': 'no-store', Vary: 'Origin' });
   const reply = (status: number, data: object) => Response.json(data, { status, headers });
   const single = url.pathname === '/v1/video';
-  if (!single && url.pathname !== '/v1/playlist') return reply(404, { error: 'not-found' });
+  const batch = url.pathname === '/v1/chapters';
+  if (!single && !batch && url.pathname !== '/v1/playlist') return reply(404, { error: 'not-found' });
   const origin = request.headers.get('Origin');
   if (!origin || !env.ALLOWED_ORIGINS.split(',').includes(origin)) return reply(403, { error: 'origin' });
   headers.set('Access-Control-Allow-Origin', origin);
@@ -37,7 +39,7 @@ export async function handle(request: Request, env: Config, reserve: Reserve, ve
   if (!token || !app) return reply(401, { error: 'credentials' });
   if (request.headers.get('Content-Type')?.split(';')[0] !== 'application/json' ||
       Number(request.headers.get('Content-Length')) > 4096 || !request.body) return reply(400, { error: 'invalid-request' });
-  let input: { list?: unknown; pageToken?: unknown; video?: unknown };
+  let input: { list?: unknown; pageToken?: unknown; video?: unknown; videos?: unknown };
   try {
     const reader = request.body.getReader();
     const decoder = new TextDecoder();
@@ -55,20 +57,34 @@ export async function handle(request: Request, env: Config, reserve: Reserve, ve
     }
     input = JSON.parse(text + decoder.decode());
   } catch { return reply(400, { error: 'invalid-request' }); }
-  const id = single ? input?.video : input?.list;
+  const videoId = /^[a-zA-Z0-9_-]{11}$/;
   const page = input?.pageToken ?? '';
-  const pattern = single ? /^[a-zA-Z0-9_-]{11}$/ : /^[a-zA-Z0-9_-]{2,128}$/;
-  if (typeof id !== 'string' || !pattern.test(id) || (single && page !== '') ||
-      typeof page !== 'string' || page.length > 2048) return reply(400, { error: 'invalid-playlist' });
+  const videos = input?.videos;
+  let id: string;
+  if (batch) {
+    if (!Array.isArray(videos) || !videos.length || videos.length > 50 || page !== '' ||
+        !videos.every(item => typeof item === 'string' && videoId.test(item))) {
+      return reply(400, { error: 'invalid-videos' });
+    }
+    id = [...new Set(videos)].join(',');
+  } else {
+    const value = single ? input?.video : input?.list;
+    const pattern = single ? videoId : /^[a-zA-Z0-9_-]{2,128}$/;
+    if (typeof value !== 'string' || !pattern.test(value) || (single && page !== '') ||
+        typeof page !== 'string' || page.length > 2048) return reply(400, { error: 'invalid-playlist' });
+    id = value;
+  }
   let uid: string;
   try { uid = await verify(token, app, env); }
   catch { return reply(401, { error: 'credentials' }); }
   if (!env.YOUTUBE_API_KEY) return reply(503, { error: 'not-configured' });
   try {
-    if (!await reserve(uid, !single && !page)) return reply(429, { error: 'daily-limit' });
+    if (!await reserve(uid, !single && !batch && !page)) return reply(429, { error: 'daily-limit' });
   } catch { return reply(503, { error: 'quota-unavailable' }); }
-  const upstream = new URL('https://youtube.googleapis.com/youtube/v3/' + (single ? 'videos' : 'playlistItems'));
-  upstream.search = new URLSearchParams(single ? {
+  const upstream = new URL('https://youtube.googleapis.com/youtube/v3/' + (single || batch ? 'videos' : 'playlistItems'));
+  upstream.search = new URLSearchParams(batch ? {
+    id, part: 'snippet,status', fields: 'items(id,status/privacyStatus,snippet/description)',
+  } : single ? {
     id, part: 'snippet,status',
     fields: 'items(status/privacyStatus,snippet(title,description,channelTitle,tags))',
   } : {
@@ -89,6 +105,13 @@ export async function handle(request: Request, env: Config, reserve: Reserve, ve
     }
     const result = await response.json<{ items: Item[]; nextPageToken?: string }>();
     if (!Array.isArray(result.items)) return reply(502, { error: 'youtube-response' });
+    if (batch) {
+      const requested = new Set(id.split(','));
+      const items = result.items.flatMap(item =>
+        item.id && requested.has(item.id) && item.status?.privacyStatus !== 'private' && item.snippet
+          ? [{ id: item.id, chapters: readChapters(item.snippet.description) }] : []);
+      return reply(200, { items });
+    }
     const items = result.items.map(({ status, snippet }) => status?.privacyStatus === 'private' || !snippet?.title
       ? null : {
         title: snippet.title, id: single ? id : snippet.resourceId?.videoId,
