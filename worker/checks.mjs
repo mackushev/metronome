@@ -179,3 +179,45 @@ test('accepts chapter icons, ranges, compact labels and hour marks', async () =>
   ]);
   assert.deepEqual(readChapters('Watch at 2:30 for details\n00:99 Invalid\n1:72:20 Invalid\n1:20 https://example.org'), []);
 });
+
+test('looks up top-level timestamps with the existing quota and forwards only the best coherent list', async t => {
+  const post = (video, extra = {}) => new Request('https://api.example/v1/comments', {
+    method: 'POST', headers, body: JSON.stringify({ video, ...extra }),
+  });
+  const items = ['1:10 Great!', '0:43\n1:40\n2:50', '0:01 A\n0:12 B\n0:24 C',
+    '#1 - 1:32 - 1:48\n#2 - 3:17 - 3:31\nOther private details']
+    .map(textDisplay => ({ snippet: { topLevelComment: { snippet: { authorDisplayName: 'hidden', textDisplay } } } }));
+  const mock = t.mock.method(globalThis, 'fetch', async () => Response.json({ items }));
+  const id = 'example0001';
+  const reserve = t.mock.fn(async () => true);
+  assert.equal((await handle(post('bad'), env, reserve, verify)).status, 400);
+  assert.equal((await handle(post(id, { pageToken: 'x' }), env, reserve, verify)).status, 400);
+  assert.equal((await handle(post(id), env, async () => false, verify)).status, 429);
+  assert.equal(mock.mock.callCount(), 0);
+  const response = await handle(post(id), env, reserve, verify);
+  assert.deepEqual(reserve.mock.calls[0].arguments, ['user1', false]);
+  const [url] = mock.mock.calls[0].arguments;
+  assert.equal(url.pathname, '/youtube/v3/commentThreads');
+  assert.equal(url.searchParams.get('videoId'), id);
+  assert.equal(url.searchParams.get('textFormat'), 'plainText');
+  assert.equal(url.searchParams.get('order'), 'relevance');
+  assert.equal(url.searchParams.get('maxResults'), '100');
+  assert.deepEqual(await response.json(), { id, chapters: [
+    { at: 92, end: 108, name: '#1' }, { at: 197, end: 211, name: '#2' },
+  ] });
+  mock.mock.mockImplementation(async () => Response.json({ error: { errors: [{ reason: 'commentsDisabled' }] } }, { status: 403 }));
+  assert.deepEqual(await (await handle(post(id), env, reserve, verify)).json(), { id, chapters: [] });
+  mock.mock.mockImplementation(async () => Response.json({ error: { errors: [{ reason: 'quotaExceeded' }] } }, { status: 403 }));
+  assert.equal((await handle(post(id), env, reserve, verify)).status, 403);
+});
+
+test('parses durations and labels on either side of timestamps without merging comments', async () => {
+  const { durationSeconds, commentChapters } = await import('./src/chapters.ts');
+  assert.equal(durationSeconds('PT4M20S'), 260);
+  assert.equal(durationSeconds('PT1H2M3S'), 3723);
+  assert.equal(durationSeconds('P1DT2S'), 86402);
+  assert.equal(durationSeconds('P0D'), undefined);
+  assert.deepEqual(commentChapters(['0:01 A', '0:14 B', '1:08 C']), []);
+  assert.deepEqual(commentChapters(['1) Kit 0:04\n4:18 - Click\n8:30 - No click']),
+    [{ at: 4, name: 'Kit' }, { at: 258, name: 'Click' }, { at: 510, name: 'No click' }]);
+});

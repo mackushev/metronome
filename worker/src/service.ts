@@ -1,4 +1,4 @@
-import { readChapters } from './chapters.ts';
+import { readChapters, commentChapters, durationSeconds } from './chapters.ts';
 import { identity, type Project } from './auth.ts';
 import { detectTempo } from '../../shared/tempo.ts';
 
@@ -10,8 +10,10 @@ export interface Config extends Project {
 type Reserve = (uid: string, first: boolean) => Promise<boolean>;
 interface Item {
   id?: string;
+  contentDetails?: { duration?: string };
   status?: { privacyStatus?: string };
   snippet?: {
+    topLevelComment?: { snippet?: { textDisplay?: string } };
     title?: string; description?: string; tags?: string[]; videoOwnerChannelTitle?: string;
     channelTitle?: string; resourceId?: { videoId?: string };
   };
@@ -21,7 +23,8 @@ export async function handle(request: Request, env: Config, reserve: Reserve, ve
   const url = new URL(request.url);
   const headers = new Headers({ 'Cache-Control': 'no-store', Vary: 'Origin' });
   const reply = (status: number, data: object) => Response.json(data, { status, headers });
-  const single = url.pathname === '/v1/video';
+  const comments = url.pathname === '/v1/comments';
+  const single = comments || url.pathname === '/v1/video';
   const batch = url.pathname === '/v1/chapters';
   if (!single && !batch && url.pathname !== '/v1/playlist') return reply(404, { error: 'not-found' });
   const origin = request.headers.get('Origin');
@@ -81,9 +84,12 @@ export async function handle(request: Request, env: Config, reserve: Reserve, ve
   try {
     if (!await reserve(uid, !single && !batch && !page)) return reply(429, { error: 'daily-limit' });
   } catch { return reply(503, { error: 'quota-unavailable' }); }
-  const upstream = new URL('https://youtube.googleapis.com/youtube/v3/' + (single || batch ? 'videos' : 'playlistItems'));
-  upstream.search = new URLSearchParams(batch ? {
-    id, part: 'snippet,status', fields: 'items(id,status/privacyStatus,snippet/description)',
+  const upstream = new URL('https://youtube.googleapis.com/youtube/v3/' + (comments ? 'commentThreads' : single || batch ? 'videos' : 'playlistItems'));
+  upstream.search = new URLSearchParams(comments ? {
+    videoId: id, part: 'snippet', order: 'relevance', maxResults: '100', textFormat: 'plainText',
+    fields: 'items/snippet/topLevelComment/snippet/textDisplay',
+  } : batch ? {
+    id, part: 'snippet,status,contentDetails', fields: 'items(id,status/privacyStatus,snippet/description,contentDetails/duration)',
   } : single ? {
     id, part: 'snippet,status',
     fields: 'items(status/privacyStatus,snippet(title,description,channelTitle,tags))',
@@ -100,16 +106,24 @@ export async function handle(request: Request, env: Config, reserve: Reserve, ve
     });
     if (!response.ok) {
       if (response.status >= 300 && response.status < 400) return reply(502, { error: 'youtube-redirect' });
+      if (comments && response.status === 403) {
+        const info = await response.json<{ error?: { errors?: { reason: string }[] } }>();
+        if (info.error?.errors?.some(e => e.reason === 'commentsDisabled')) return reply(200, { id, chapters: [] });
+      }
       const status = [400, 403, 404, 429].includes(response.status) ? response.status : 502;
       return reply(status, { error: 'youtube' });
     }
     const result = await response.json<{ items: Item[]; nextPageToken?: string }>();
     if (!Array.isArray(result.items)) return reply(502, { error: 'youtube-response' });
+    if (comments) {
+      const texts = result.items.map(item => item.snippet?.topLevelComment?.snippet?.textDisplay ?? '');
+      return reply(200, { id, chapters: commentChapters(texts) });
+    }
     if (batch) {
       const requested = new Set(id.split(','));
       const items = result.items.flatMap(item =>
         item.id && requested.has(item.id) && item.status?.privacyStatus !== 'private' && item.snippet
-          ? [{ id: item.id, chapters: readChapters(item.snippet.description) }] : []);
+          ? [{ id: item.id, chapters: readChapters(item.snippet.description), duration: durationSeconds(item.contentDetails?.duration) }] : []);
       return reply(200, { items });
     }
     const items = result.items.map(({ status, snippet }) => status?.privacyStatus === 'private' || !snippet?.title

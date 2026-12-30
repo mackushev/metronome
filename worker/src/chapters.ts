@@ -1,21 +1,40 @@
-// Named timestamps can precede or follow the title. A time range contributes
-// its start, as chapter ends are calculated from the next chapter or duration.
+import { timestampLine, type Cue } from '../../shared/timestamps.ts';
+
 export function readChapters(description = '') {
-  const chapters: { at: number; name: string }[] = [];
-  const clean = (s: string) => s.replace(/^[\s|:–—·\-()[\]]+|[\s|:–—·\-()[\]]+$/g, '');
+  const chapters: Cue[] = [];
   for (const raw of description.split(/\r?\n/)) {
-    const line = raw.trim().replace(/^(?:[-*•▶]|\d+[.)])\s+/, '');
-    if (/https?:\/\//i.test(line)) continue;
-    const time = line.match(/(?<![\d:])(?:(\d{1,2}):)?(\d{1,3}):([0-5]\d)(?!\d|:\d)/);
-    if (!time || (time[1] && +time[2] >= 60)) continue;
-    const at = Number(time[1] || 0) * 3600 + Number(time[2]) * 60 + Number(time[3]);
-    const before = clean(line.slice(0, time.index).replace(/^[\p{Extended_Pictographic}\uFE0F\s]+/u, ''));
-    const suffix = line.slice(time.index! + time[0].length);
-    const after = clean(suffix.replace(/^\s*[-–—]\s*(?:\d{1,2}:)?\d{1,3}:[0-5]\d/, ''));
-    if (!!before === !!after || at <= (chapters.at(-1)?.at ?? -1)) continue;
-    const name = before || after;
-    if (/\d+:\d\d/.test(name)) continue;
-    chapters.push({ at, name: name.slice(0, 80) });
+    const cue = timestampLine(raw);
+    if (!cue || cue.at <= (chapters.at(-1)?.at ?? -1) || (!cue.name && !cue.end)) continue;
+    chapters.push({ ...cue, name: cue.name.slice(0, 80) || 'Part ' + (chapters.length + 1) });
+    if (chapters.length === 150) break;
+  }
+  // An adjacent boundary already carries the same information.
+  for (const [i, cue] of chapters.entries()) {
+    if (cue.end === chapters[i + 1]?.at) delete cue.end;
   }
   return chapters.length >= 2 ? chapters : [];
+}
+
+// Never combine unrelated comments into an apparently coherent timeline.
+export function commentChapters(comments: string[]) {
+  let best: Cue[] = [];
+  let score = 0;
+  for (const text of comments) {
+    const parts = readChapters(text);
+    const ranges = parts.filter(c => c.end !== undefined).length;
+    if (parts.length < 3 && !ranges) continue;
+    const value = parts.length + 2 * ranges + Number(parts[0].at <= 10);
+    if (value > score) {
+      best = parts;
+      score = value;
+    }
+  }
+  return best;
+}
+
+export function durationSeconds(value = '') {
+  const match = /^P(?:(\d+)D)?T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(value);
+  if (!match) return;
+  const [, days = '0', hours = '0', minutes = '0', seconds = '0'] = match;
+  return Number(days) * 86400 + Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds) || undefined;
 }
