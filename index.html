@@ -297,21 +297,51 @@
                   <button type="button" id="loop-groove">+ Link</button>
                   <button type="button" id="loop-delete">Delete</button>
                 </div>
+                <details id="structure" hidden>
+                  <summary id="structure-summary">Structure</summary>
+                  <div class="structure-fields">
+                    <select id="structure-source" aria-label="Structure source"></select>
+                    <div id="structure-shift">
+                      <button type="button" data-offset="-1">−1</button>
+                      <button type="button" data-offset="-0.1">−0.1</button>
+                      <output id="structure-offset" aria-label="Section offset"></output>
+                      <button type="button" data-offset="0.1">+0.1</button>
+                      <button type="button" data-offset="1">+1</button>
+                    </div>
+                    <div id="structure-align">
+                      <select id="structure-part" aria-label="Section to align"></select>
+                      <button type="button" id="structure-here">Align here</button>
+                    </div>
+                    <div class="structure-row">
+                      <button type="button" id="structure-start">Set start</button>
+                      <button type="button" id="structure-end">Set end</button>
+                      <button type="button" id="structure-clear">Reset</button>
+                    </div>
+                    <button type="button" id="structure-detect" hidden></button>
+                    <label id="structure-bounds"><input type="checkbox" id="structure-skip" /> Skip outside this range</label>
+                    <small id="structure-hint" role="status"></small>
+                    <div class="structure-row">
+                      <button type="button" id="structure-undo">Cancel</button>
+                      <button type="button" id="structure-save" class="song-primary">Save for this version</button>
+                    </div>
+                  </div>
+                </details>
                 <div id="chapter-import" hidden>
                   <details id="chapter-paste">
                     <summary>Paste timestamps</summary>
                     <div id="chapter-help">
-                      <span>ChatGPT receives this video link. Paste its reply below.</span>
+                      <span>Paste chapters or ranges such as 0:32–0:48 Fill. If the chat opens empty, copy the prompt and attach a screenshot of the chapters.</span>
                       <button type="button" id="chapter-copy">Copy prompt</button>
                     </div>
                     <textarea id="chapter-prompt" aria-label="Prompt to copy into ChatGPT" rows="4" readonly hidden></textarea>
                     <textarea id="chapter-lines" rows="5" maxlength="16000" aria-label="One time and name per line"
                       placeholder="0:00 Intro&#10;0:32 Verse&#10;1:04 Chorus"></textarea>
                     <small id="chapter-preview" role="status"></small>
+                    <button type="button" id="chapter-use" disabled>Use as structure…</button>
                     <button type="button" id="chapter-add" disabled>Add to My loops</button>
                   </details>
                   <a id="chapter-gpt" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer"
-                    title="Open ChatGPT with this YouTube link and a request for timestamps">Ask ChatGPT ↗</a>
+                    title="Share this video link with ChatGPT and ask for timestamps">Ask ChatGPT ↗</a>
                 </div>
                 <small id="nav-message" role="status"></small>
                 <div id="loop-list" role="group" aria-label="YouTube chapters and saved loops" hidden></div>

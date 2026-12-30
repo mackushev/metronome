@@ -117,17 +117,46 @@ Changing a YouTube chapter creates a personal copy and keeps the original.
 Use **✎ Name** to rename a loop or **Delete** to remove it. Seeking accuracy
 depends on YouTube buffering and keyframes.
 
-The Worker extracts lists of at least two named timestamps from descriptions.
-With App Check configured, Songs and Studio check saved videos in batches of
-up to 50 and reuse timestamps from new imports. The browser caches results
-per account for 29 days, including descriptions with no chapters. Reopen Songs
-to resume an interrupted check. Personal loops are independent of this cache.
+#### Structure for one recording
 
-YouTube's automatic chapters are unavailable through the Data API. To add your
-own outline, open **Navigation → Paste timestamps**. Enter one line per section
-such as `0:32 Verse` or `1:02:15.5 Outro`. Start playback once if the duration
-is unknown. **Add to My loops** saves the sections for this video in one update,
-skipping existing ranges. The last section ends at the end of the video.
+Open **Navigation → Structure** on a video or backing track. **Auto** first
+uses timestamps from the video description, then a list from a single
+YouTube comment, then a similar recording of this song. You can pick another
+source or choose **Personal loops only**. Lessons can use their own chapters
+and comments. They never lend or borrow a timeline.
+
+For transfers, the closest known duration wins. The allowed difference is
+10% of the current length, with a minimum tolerance of five seconds and a
+maximum of 30 seconds. The main version breaks ties. The source can supply
+a saved structure, two or more named personal loops, or cached chapters.
+For audio files the app learns the duration when you open them.
+
+- Move all sections by **±1s** or **±0.1s**. Alternatively, select a section,
+  seek to its actual start and press **Align here**. This changes only the
+  section times. Personal loops and the click anchor stay in place.
+- Use **Set start** and **Set end** at the playhead to skip spoken material.
+  **Use music range** appears for explicit labels such as “Spoken intro”
+  or “Closing remarks”. A plain “Intro” or “Outro” stays in the song.
+  Uncheck **Skip outside this range** to hear the full recording. A loop
+  takes precedence over these boundaries.
+- Changes are previewed until you press **Save for this version**. A saved
+  copy stays independent of the source recording. **Cancel** discards the
+  preview. The choices and trim settings sync per recording with the song.
+
+With App Check configured, Songs and Studio check video descriptions and
+durations in batches of up to 50. Opening a video also checks up to 100
+top-level comments by relevance via the Worker. Only parsed sections are
+returned from comments. The browser caches results per account for up to
+29 days. A failed comment check leaves the description and manual tools
+available. Deploy the updated Worker to enable the new **/v1/comments** route.
+
+YouTube's automatic chapters are unavailable through the Data API.
+**Navigation → Paste timestamps** accepts lists, timestamps before or after
+titles, and ranges such as `1:32–1:48 Fill`. Start playback once if the
+duration is unknown. **Use as structure** previews a replacement timeline.
+**Add to My loops** saves separate personal loops, skipping existing ranges.
+An explicit end preserves the gap before the next section. Otherwise the
+next start or the end of the recording determines the boundary.
 
 **Ask ChatGPT ↗** opens a new tab with the selected YouTube URL and a request
 for verified chapter times. This shares the link with ChatGPT, including for
@@ -308,7 +337,7 @@ deploy command `npx wrangler deploy`. Keep the YouTube secret in the Worker.
 Pages CI also runs Worker checks before publishing the web app.
 
 Each user can start 20 previews and make 200 YouTube API requests per Pacific day.
-Single-video lookups and playlist pages share a global cap of 9,000 requests.
+Video, chapter, comment and playlist requests share a global cap of 9,000 requests.
 A SQLite Durable Object stores daily counters
 keyed by a daily hash of the UID and clears them on the next active day.
 Counts include failed YouTube requests. Pages contain up to 50 entries.

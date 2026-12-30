@@ -58,7 +58,12 @@ export function bindTransport(actions: LoopActions, onSeek: () => void) {
     }
     const loop = loops.active;
     const now = position();
-    if (playing && loop && now >= loop.b) seekTo(loop.a);
+    const range = !loop && !loops.marking && loops.bounds();
+    if (playing && range && now < range.start - 0.01) seekTo(range.start);
+    else if (playing && range && now >= range.end) {
+      player?.pauseVideo();
+      seekTo(range.start);
+    } else if (playing && loop && now >= loop.b) seekTo(loop.a);
     else loops.update(now);
   }
 
@@ -73,6 +78,9 @@ export function bindTransport(actions: LoopActions, onSeek: () => void) {
       player?.playVideo();
       return;
     }
+    const range = loops.bounds();
+    if (playing && range && !loops.active && !loops.marking &&
+        (position() < range.start || position() >= range.end)) seekTo(range.start);
     tick();
     if (playing) timer = window.setInterval(tick, player?.isAudio ? 15 : 50);
   }
@@ -84,6 +92,8 @@ export function bindTransport(actions: LoopActions, onSeek: () => void) {
       const now = position();
       const loop = loops.active;
       if (loop && (now < loop.a || now >= loop.b)) seekTo(loop.a);
+      const range = loops.bounds();
+      if (!loop && range && (now < range.start || now >= range.end)) seekTo(range.start);
       player.playVideo();
     }
   }

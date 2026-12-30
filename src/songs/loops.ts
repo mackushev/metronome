@@ -1,3 +1,4 @@
+import { bindStructure, type StructureActions } from './structure-controls';
 import { grooveUrl, newPracticeId, type SongLoop } from './model';
 import { bindNavigation, clock, type Section } from './navigation';
 import { bindTimestampPaste } from './timestamp-paste';
@@ -6,6 +7,7 @@ import type { Chapter } from './youtube-api';
 export const tenth = (seconds: number) => Math.round(seconds * 10) / 10;
 const minLoop = 0.2;
 export interface LoopActions {
+  structure?: StructureActions;
   chapters?(id: string, signal: AbortSignal): Promise<Chapter[]>;
   read(): Record<string, SongLoop>;
   saveMany?(loops: Record<string, SongLoop>): Promise<boolean>;
@@ -41,7 +43,14 @@ export function bindLoops(transport: {
   let active: Section | undefined;
   let start: number | undefined;
   let duration = 0;
-  const paste = bindTimestampPaste(() => ({ video, duration, loops }), actions.saveMany);
+  const structure = bindStructure(actions.structure, transport.position, sections => {
+    chapters = sections;
+    const playing = active;
+    if (playing?.chapter) active = chapters.find(c => c.id === playing.id && c.name === playing.name);
+    render();
+  });
+  const paste = bindTimestampPaste(() => ({ video, duration, loops }), actions.saveMany,
+    actions.structure ? structure.paste : undefined);
 
   function save({ id, ...loop }: Section) {
     actions.save(id, loop);
@@ -62,7 +71,8 @@ export function bindLoops(transport: {
       return loop;
     });
     if (active && !active.chapter && !loops.includes(active)) active = undefined;
-    render();
+    if (actions.structure) structure.sync();
+    else render();
   }
 
   function select(loop?: Section) {
@@ -175,17 +185,6 @@ export function bindLoops(transport: {
   earlierB.onclick = () => adjust('b', -0.1);
   laterB.onclick = () => adjust('b', 0.1);
 
-  function setDuration(seconds: number) {
-    duration = seconds;
-    chapters.forEach((section, index) => {
-      // YouTube sometimes supplies the duration only after playback starts.
-      const end = duration || Infinity;
-      section.b = Math.min(chapters[index + 1]?.a ?? end, end);
-      if (section === active && section.b - section.a < minLoop) active = undefined;
-    });
-    render();
-  }
-
   return {
     sync, full: () => select(),
     attach(videoId?: string) {
@@ -196,20 +195,19 @@ export function bindLoops(transport: {
       chapters = [];
       loops = [];
       duration = 0;
-      select();
-      sync();
+      active = start = undefined;
+      structure.attach(videoId);
+      if (!video) render();
+      else sync();
     },
     followPlayback: navigation.followPlayback,
     update: navigation.update,
-    setChapters(items: Chapter[]) {
-      const id = video;
-      if (!id || !items.length) return;
-      chapters = items.map(({ at, name }) => ({
-        id: 'yt-' + at, chapter: true, video: id, name, a: at, b: 0,
-      }));
-      setDuration(duration);
+    setChapters: structure.setChapters,
+    bounds: structure.bounds,
+    setDuration(seconds: number) {
+      duration = seconds;
+      structure.setDuration(seconds);
     },
-    setDuration,
     get active() { return active; },
     get marking() { return start !== undefined; },
   };

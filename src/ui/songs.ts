@@ -1,3 +1,4 @@
+import { suggestions } from '../songs/structure';
 import { bindScores } from './scores';
 import { initialMix, type Backing } from '../songs/backing';
 import { coverImage, mainBacking, songCover } from '../songs/cover';
@@ -61,7 +62,23 @@ export function bindSongs(log: PracticeLog, actions: {
   const grooves = bindGrooves(patch => void savePractice(patch), () => player.pause());
   let chapters: ReturnType<typeof chapterLibrary> | undefined;
   const chapterStatus = el('chapter-status');
+  const lengths = new Map<string, number>();
   const player = bindPlayer(actions.videoStarted, {
+    structure: {
+      read: id => current?.extensions?.arrangements?.[id],
+      save: (id, value) => savePractice({ arrangements: { [id]: value } }),
+      async prepare(id, signal) {
+        if (current && chapters) await chapters.prepare(current.videos.map(v => v.id), id, signal);
+      },
+      choices(id, duration) {
+        if (duration) lengths.set(id, duration);
+        if (!current) return [];
+        return suggestions(current, id, duration, key => {
+          const info = chapters?.peek(key);
+          return { ...info, duration: lengths.get(key) || info?.duration };
+        });
+      },
+    },
     chapters: (id, signal) => chapters?.read(id, signal) ?? loadChapters(id, signal, credentials()),
     read: () => current?.loops ?? {},
     saveMany: loops => savePractice({ loops }),
@@ -364,6 +381,7 @@ export function bindSongs(log: PracticeLog, actions: {
     generation++;
     uid = isLibrary(mode) ? log.owner : null;
     chapters?.stop();
+    lengths.clear();
     chapterStatus.textContent = '';
     const auth = mode === 'scores' ? undefined : credentials();
     chapters = uid && auth ? chapterLibrary(uid, auth, text => { chapterStatus.textContent = text; }) : undefined;
@@ -408,7 +426,8 @@ export function bindSongs(log: PracticeLog, actions: {
         const old = current;
         current = { ...old, loops: next.loops, grooves: next.grooves };
         if (old.extensions || next.extensions) current.extensions = {
-          ...old.extensions, ...(!editing ? { scores: next.extensions?.scores } : {}), links: next.extensions?.links, mixes: next.extensions?.mixes, videoBeats: next.extensions?.videoBeats,
+          ...old.extensions, arrangements: next.extensions?.arrangements,
+          ...(!editing ? { scores: next.extensions?.scores } : {}), links: next.extensions?.links, mixes: next.extensions?.mixes, videoBeats: next.extensions?.videoBeats,
         };
         if (!editing && JSON.stringify(old.extensions?.scores) !== JSON.stringify(next.extensions?.scores)) {
           scores.song(next.extensions?.scores);
@@ -420,7 +439,8 @@ export function bindSongs(log: PracticeLog, actions: {
             player.applyMix(initialMix(current, settings(next)));
           }
         }
-        if (!editing && JSON.stringify(next.loops) !== JSON.stringify(old.loops)) player.syncLoops();
+        if (!editing && (JSON.stringify(next.loops) !== JSON.stringify(old.loops) ||
+            JSON.stringify(next.extensions?.arrangements) !== JSON.stringify(old.extensions?.arrangements))) player.syncLoops();
         if (!editing && (JSON.stringify(next.grooves) !== JSON.stringify(old.grooves) ||
             JSON.stringify(next.extensions?.links) !== JSON.stringify(old.extensions?.links))) {
           grooves.render(next.grooves, next.extensions?.links);

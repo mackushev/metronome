@@ -1,13 +1,14 @@
+import { validCues as validChapters, type Cue } from '../../shared/timestamps';
 import { videoId } from './model';
 
 type Tokens = { idToken: string; appToken: string };
 export type Credentials = () => Promise<Tokens>;
 const endpoint = 'https://metronome-playlists.metronome-playlists.workers.dev/v1/';
 
-export function requestMetadata(input: { video: string } | { list: string; pageToken: string } | { videos: string[] },
+export function requestMetadata(input: { video: string; comments?: boolean } | { list: string; pageToken: string } | { videos: string[] },
   { idToken, appToken }: Tokens, signal: AbortSignal) {
   signal.throwIfAborted();
-  const path = 'videos' in input ? 'chapters' : 'video' in input ? 'video' : 'playlist';
+  const path = 'videos' in input ? 'chapters' : 'video' in input ? (input.comments ? 'comments' : 'video') : 'playlist';
   return fetch(endpoint + path, {
     method: 'POST', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
     signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]),
@@ -16,13 +17,7 @@ export function requestMetadata(input: { video: string } | { list: string; pageT
   });
 }
 
-export interface Chapter { at: number; name: string }
-
-function validChapters(data: unknown): data is Chapter[] {
-  return Array.isArray(data) && data.every((item, index) =>
-    Number.isSafeInteger(item?.at) && item.at >= 0 && (!index || item.at > data[index - 1].at) &&
-    typeof item.name === 'string' && item.name.length <= 80 && !!item.name.trim());
-}
+export type Chapter = Cue;
 
 // Studio previews are transient. Only videos in the saved library enter persistent storage.
 const previews = new Map<string, Chapter[]>();
@@ -44,12 +39,14 @@ export async function loadChapters(id: string, signal: AbortSignal, credentials?
   return previews.get(id) ?? [];
 }
 
-interface Entry { checked: number; chapters: Chapter[] }
+interface Entry { checked: number; chapters: Chapter[]; duration?: number; comments?: Chapter[] }
 const lifetime = 29 * 86400000;
 
 export function chapterLibrary(uid: string, credentials: Credentials, status: (text: string) => void) {
-  const key = 'metronome.chapters.v1:' + uid;
+  const key = 'metronome.chapters.v2:' + uid;
   const records = new Map<string, Entry>();
+  // A cached Firestore snapshot can open a song before its library scan starts.
+  const earlyComments = new Map<string, Chapter[]>();
   const pending = new Map<string, Promise<void>>();
   const controller = new AbortController();
   const { signal } = controller;
@@ -63,11 +60,20 @@ export function chapterLibrary(uid: string, credentials: Credentials, status: (t
     const raw = JSON.parse(localStorage.getItem(key) ?? '{}') as Record<string, Entry>;
     for (const [id, entry] of Object.entries(raw)) {
       if (videoId.test(id) && Number.isFinite(entry?.checked) && entry.checked <= Date.now() &&
-          Date.now() - entry.checked < lifetime && validChapters(entry.chapters)) records.set(id, entry);
+          Date.now() - entry.checked < lifetime && validChapters(entry.chapters) &&
+          (entry.comments === undefined || validChapters(entry.comments)) &&
+          (entry.duration === undefined || (Number.isFinite(entry.duration) && entry.duration > 0))) records.set(id, entry);
     }
   } catch { /* Continue with an in-memory cache when storage is disabled. */ }
 
   function store() {
+    for (const [id, comments] of earlyComments) {
+      const entry = records.get(id);
+      if (entry) {
+        entry.comments = comments;
+        earlyComments.delete(id);
+      }
+    }
     try { localStorage.setItem(key, JSON.stringify(Object.fromEntries(records))); }
     catch { /* Tab-only cache. */ }
   }
@@ -79,15 +85,16 @@ export function chapterLibrary(uid: string, credentials: Credentials, status: (t
     const { items } = await response.json();
     signal.throwIfAborted();
     if (!Array.isArray(items)) throw new Error('Invalid chapter response');
-    const found = new Map<string, Chapter[]>();
+    const found = new Map<string, Pick<Entry, 'chapters' | 'duration'>>();
     for (const item of items) {
       if (!videos.includes(item?.id) || !validChapters(item.chapters)) throw new Error('Invalid chapter data');
-      found.set(item.id, item.chapters);
+      found.set(item.id, { chapters: item.chapters,
+        duration: Number.isFinite(item.duration) && item.duration > 0 ? item.duration : undefined });
     }
     const checked = Date.now();
     for (const id of videos) {
       // The Data API omits inaccessible videos. Never treat a failed request as an empty result.
-      if (library.has(id)) records.set(id, { checked, chapters: found.get(id) ?? [] });
+      if (library.has(id)) records.set(id, { ...records.get(id), checked, ...(found.get(id) ?? { chapters: [] }) });
     }
     store();
   }
@@ -149,7 +156,44 @@ export function chapterLibrary(uid: string, credentials: Credentials, status: (t
     return result;
   }
 
-  return { sync, read, stop() {
+  const triedDuration = new Set<string>();
+  async function prepare(ids: string[], current: string, playback: AbortSignal) {
+    const active = AbortSignal.any([signal, playback]);
+    // Wait for this song only. Freshly imported previews lack durations.
+    await Promise.all(ids.map(id => pending.get(id))).catch(() => {});
+    active.throwIfAborted();
+    const missing = ids.filter(id => id !== current && library.has(id) && !records.get(id)?.duration &&
+      !triedDuration.has(id) && !pending.has(id)).slice(0, 50);
+    if (missing.length && !failed) {
+      const request = fetchBatch(missing);
+      for (const id of missing) pending.set(id, request);
+      try {
+        await request;
+        for (const id of missing) triedDuration.add(id);
+      } catch { /* Missing durations must not block a comment search. */ }
+      finally { for (const id of missing) pending.delete(id); }
+    }
+    active.throwIfAborted();
+    if (!ids.includes(current) || records.get(current)?.comments || earlyComments.has(current)) return;
+    const response = await requestMetadata({ video: current, comments: true }, await credentials(), active);
+    if (!response.ok) throw new Error('Comments unavailable');
+    const data = await response.json();
+    active.throwIfAborted();
+    if (data.id !== current || !validChapters(data.chapters)) throw new Error('Invalid comments');
+    const entry = records.get(current);
+    if (entry) {
+      entry.comments = data.chapters;
+      store();
+    } else earlyComments.set(current, data.chapters);
+  }
+
+  function peek(id: string) {
+    const entry = records.get(id);
+    const comments = earlyComments.get(id);
+    return comments ? { ...entry, comments } : entry;
+  }
+
+  return { sync, read, prepare, peek, stop() {
     controller.abort();
     previews.clear();
   } };

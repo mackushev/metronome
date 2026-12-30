@@ -1,3 +1,4 @@
+import { validArrangement, type Arrangement } from './structure';
 import { validRefs, type Score, type ScoreRef } from './scores';
 import { backingId, validBacking, validBeatSettings, validMix, type Backing, type BeatSettings, type Mix } from './backing';
 import { BPM_MAX, BPM_MIN } from '../state';
@@ -17,6 +18,7 @@ export interface SongLoop {
   link?: string;
 }
 export interface PracticePatch {
+  arrangements?: Record<string, Arrangement | null>;
   videoBeats?: Record<string, BeatSettings>;
   mixes?: Record<string, Mix>;
   loops?: Record<string, SongLoop | null>;
@@ -25,6 +27,7 @@ export interface PracticePatch {
 }
 export interface Song {
   extensions?: {
+    arrangements?: Record<string, Arrangement>;
     // Old clients discard the whole song for non-Groove Scribe URLs in grooves.
     links?: Record<string, string>;
     scores?: ScoreRef[];
@@ -177,6 +180,9 @@ export function parseSong(raw: unknown): Song | null {
       (loop.link === undefined || (typeof loop.link === 'string' && practiceUrl(loop.link))) &&
       (loop.groove === undefined || (typeof loop.groove === 'string' && grooveUrl(loop.groove))))) return null;
   const ext = song.extensions;
+  if (ext?.arrangements !== undefined && (!ext.arrangements || typeof ext.arrangements !== 'object' ||
+      Array.isArray(ext.arrangements) || !Object.entries(ext.arrangements).every(([id, value]) =>
+        (videoId.test(id) || backingId.test(id)) && validArrangement(value)))) return null;
   if (ext?.scores !== undefined && !validRefs(ext.scores)) return null;
   if (ext?.audio !== undefined && (!Array.isArray(ext.audio) || !ext.audio.every(validBacking) ||
       new Set(ext.audio.map(item => item.id)).size !== ext.audio.length)) return null;

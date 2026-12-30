@@ -2843,7 +2843,23 @@ body {
 #chapter-prompt { margin-bottom: 6px; }
 #chapter-paste textarea { resize: vertical; }
 #chapter-paste small { display: block; margin-block: 6px; }
-#chapter-add { width: 100%; }
+#chapter-add, #chapter-use { width: 100%; margin-top: 4px; }
+#structure { min-width: 0; }
+#structure summary {
+  cursor: pointer; color: var(--accent); font-size: 13px; font-weight: 600;
+  padding: 6px 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.structure-fields { display: grid; gap: 7px; grid-template-columns: minmax(0, 1fr); margin-top: 4px; }
+#structure select { min-width: 0; width: 100%; text-overflow: ellipsis; font-size: 13px; }
+#structure-shift, #structure-align, .structure-row { display: flex; align-items: center; gap: 4px; }
+#library #structure button { min-width: 0; min-height: 36px; padding: 5px 6px; font-size: 13px; flex: 1 0 auto; }
+#structure-offset { flex: 1; text-align: center; font: 600 13px ui-monospace, monospace; }
+#library #structure-skip { width: 18px; min-height: 18px; height: 18px; margin: 0; padding: 0; }
+#library #structure-bounds { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+#structure-hint { color: var(--dim); overflow-wrap: anywhere; }
+#structure-hint:empty { display: none; }
+#loop-list [data-source=comment] button:first-child span:first-child,
+#loop-list [data-source=version] button:first-child span:first-child { color: var(--accent); }
 #nav-message, #chapter-preview { color: var(--dim); }
 #nav-message:empty { display: none; }
 #loop-list {

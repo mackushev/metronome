@@ -1,3 +1,4 @@
+import { validArrangement } from '../songs/structure';
 import { validScore, type Score } from '../songs/scores';
 import { backingId, validBeatSettings, validMix } from '../songs/backing';
 import { FirebaseError, initializeApp, type FirebaseOptions } from 'firebase/app';
@@ -183,6 +184,12 @@ export function songCloud(db: Firestore): SongCloud {
         if (!backingId.test(key) || !validMix(mix)) throw new Error('Invalid audio settings');
         // Older installed clients reject the entire song if these fields are missing.
         fields['extensions.mixes.' + key] = { ...mix, snap: 'off', count: 0 };
+      }
+      for (const [key, value] of Object.entries(patch.arrangements ?? {})) {
+        if ((!videoId.test(key) && !backingId.test(key)) || (value !== null && !validArrangement(value))) {
+          throw new Error('Invalid song structure');
+        }
+        fields['extensions.arrangements.' + key] = value ?? deleteField();
       }
       for (const [key, beat] of Object.entries(patch.videoBeats ?? {})) {
         if (!videoId.test(key) || !validBeatSettings(beat)) throw new Error('Invalid video beat settings');

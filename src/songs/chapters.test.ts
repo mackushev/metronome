@@ -87,3 +87,49 @@ it('keeps loading individual videos while the previous Worker is still live', as
   expect(request).toHaveBeenCalledTimes(2);
   library.stop();
 });
+
+it('checks comments on playback, keeps descriptions and explicit ranges and caches empty results per owner', async () => {
+  const ids = [id(0), id(1)];
+  const comments = [{ at: 12, end: 16, name: 'Solo' }, { at: 19, end: 23, name: 'Ending' }];
+  request.mockResolvedValueOnce(Response.json({ items: [
+    { id: ids[0], duration: 180, chapters: sample }, { id: ids[1], duration: 181, chapters: [] },
+  ] })).mockResolvedValueOnce(Response.json({ id: ids[0], chapters: comments }))
+    .mockResolvedValueOnce(Response.json({ id: ids[1], chapters: [] }));
+  const library = create();
+  await library.sync(ids);
+  expect(request).toHaveBeenCalledTimes(1);
+  await library.prepare(ids, ids[0], signal);
+  expect(request.mock.calls[1][0]).toMatch(/\/comments$/);
+  expect(library.peek(ids[0])).toMatchObject({ duration: 180, chapters: sample, comments });
+  await library.prepare(ids, ids[1], signal);
+  library.stop();
+  const next = create();
+  await next.sync(ids);
+  await next.prepare(ids, ids[0], signal);
+  await next.prepare(ids, ids[1], signal);
+  await next.prepare(ids, 'audio-only', signal);
+  expect(request).toHaveBeenCalledTimes(3);
+  expect(create('someone-else').peek(ids[0])).toBeUndefined();
+});
+
+it('does not discard the description or cache a failed comment lookup', async () => {
+  const key = id(0);
+  const library = create();
+  await library.sync([key]);
+  request.mockResolvedValueOnce(new Response(null, { status: 404 }))
+    .mockResolvedValueOnce(Response.json({ id: key, chapters: [] }));
+  await expect(library.prepare([key], key, signal)).rejects.toThrow();
+  expect(await library.read(key, signal)).toEqual(sample);
+  await library.prepare([key], key, signal);
+  expect(request).toHaveBeenCalledTimes(3);
+});
+
+it('retains comments loaded from a cached song before the library snapshot arrives', async () => {
+  const key = id(1);
+  request.mockResolvedValueOnce(Response.json({ id: key, chapters: sample }));
+  const library = create();
+  await library.prepare([key], key, signal);
+  expect(library.peek(key)?.comments).toEqual(sample);
+  await library.sync([key]);
+  expect(create().peek(key)?.comments).toEqual(sample);
+});

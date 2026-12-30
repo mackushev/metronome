@@ -822,3 +822,51 @@ it('opens a separate Studio editor and returns to the filtered list after save o
   account(null);
   songs.delete('edit');
 });
+
+it('borrows from a nearby recording, saves an independent offset and never borrows from a lesson', async () => {
+  click('mode-metronome');
+  account({ uid: 'user', label: 'User', photo: null });
+  click('mode-songs');
+  const marks = [{ at: 0, name: 'Intro' }, { at: 10, name: 'Verse' }];
+  const song: Song = {
+    title: 'Nearby takes', artist: '', notes: '', bpm: 105, beats: 4, unit: 4, primary: 1,
+    videos: [
+      { id: 'example0031', category: 'Original', label: 'Full band' },
+      { id: 'example0032', category: 'Drumless', label: 'No drums' },
+      { id: 'example0033', category: 'Lesson', label: 'Class' },
+    ],
+    extensions: { arrangements: {
+      example0031: { marks, duration: 178 },
+      example0033: { marks: [{ at: 0, name: 'Talk' }, { at: 20, name: 'Explanation' }], duration: 180 },
+    } },
+  };
+  const show = () => snapshot(new Map([['nearby', song]]), false);
+  show();
+  el('song-list').querySelector('button')!.click();
+  await Promise.resolve();
+  playerEvents.at(-1)!.events.onReady();
+  click('song-tools-toggle');
+  expect(el('structure-summary').textContent).toContain('Full band');
+  expect(el('structure-source').textContent).not.toContain('Class');
+  expect(el('loop-list').textContent).toContain('0:10.0');
+  updatePractice.mockClear();
+  el('structure-shift').querySelector<HTMLButtonElement>('[data-offset="1"]')!.click();
+  click('structure-save');
+  await vi.waitFor(() => expect(el('structure-hint').textContent).toContain('Saved'));
+  expect(updatePractice).toHaveBeenCalledOnce();
+  const [owner, key, patch] = updatePractice.mock.calls[0];
+  expect([owner, key]).toEqual(['user', 'nearby']);
+  expect(patch.arrangements?.example0032).toMatchObject({ marks, offset: 1, duration: 180 });
+  song.extensions!.arrangements!.example0032 = patch.arrangements!.example0032!;
+  show();
+  versions()[0].click();
+  await Promise.resolve();
+  playerEvents.at(-1)!.events.onReady();
+  expect(el('loop-list').textContent).toContain('0:10.0');
+  versions()[1].click();
+  await Promise.resolve();
+  playerEvents.at(-1)!.events.onReady();
+  expect(el('loop-list').textContent).toContain('0:11.0');
+  click('song-back');
+  account(null);
+});

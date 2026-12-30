@@ -1,6 +1,6 @@
 import type { SongLoop } from './model';
 
-export interface Section extends SongLoop { id: string; chapter?: boolean }
+export interface Section extends SongLoop { id: string; chapter?: boolean; badge?: string }
 
 export function clock(seconds: number) {
   const ticks = Math.round(seconds * 10);
@@ -60,9 +60,9 @@ export function bindNavigation(jump: (section: Section) => void, repeat: (sectio
     const go = document.createElement('button');
     const loop = document.createElement('button');
     go.type = loop.type = 'button';
-    row.dataset.source = section.chapter ? 'youtube' : 'personal';
+    row.dataset.source = section.chapter ? (section.badge || 'YouTube').toLowerCase() : 'personal';
     const badge = document.createElement('span');
-    badge.textContent = section.chapter ? 'YouTube' : '★ Mine';
+    badge.textContent = section.chapter ? section.badge || 'YouTube' : '★ Mine';
     const label = document.createElement('span');
     const knownEnd = Number.isFinite(section.b);
     const bounds = clock(section.a) + ' – ' + (knownEnd ? clock(section.b) : 'End');
